@@ -1257,6 +1257,6 @@ No dated releases exist yet.
   - **Result.** `combustion.v8` stays the default, bit-identical. With Rasp + Torque the noise share flat out falls 2–6 dB and upshift dips shrink in five of eight voices; the V10 dips 1 dB more. Tables in the combustion document.
   - **Still open.** All three need the owner's ear.
 
-- 2026-12-23 00:25 `[this commit]`: PHASER no longer snaps. Its sweep went below 0 Hz, where the filter sticks and lets a burst through: +0.4 to +1.7 dBTP at the authored hit with FRACTURE. The sweep now stays above 0 Hz up to the hit; peaks are below -2 dBTP. Not published.
+- 2026-12-23 00:25 `[67d8f68]`: PHASER no longer snaps. Its sweep went below 0 Hz, where the filter sticks and lets a burst through: +0.4 to +1.7 dBTP at the authored hit with FRACTURE. The sweep now stays above 0 Hz up to the hit; peaks are below -2 dBTP. Not published.
 
-- 2026-12-23 00:25 `[this commit]`: README, modes and current state say what exists today; the old plan, roadmap and handoff carry a historical notice; two visual-direction briefs with image prompts wait for Codex.
+- 2026-12-23 00:25 `[67d8f68]`: README, modes and current state say what exists today; the old plan, roadmap and handoff carry a historical notice; two visual-direction briefs with image prompts wait for Codex.
