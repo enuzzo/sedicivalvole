@@ -68,22 +68,117 @@ npm run qa:engine-acoustics -- drive --candidate v9-full --engines v8-crossplane
 They land in the ignored `output/engine-acoustics/`. What to listen for and all
 measurements: [Listening candidates v9](ENGINE-COMBUSTION-2026-11-06.md#listening-candidates-v9--december-22).
 
-**Codex.** Whether the installed Codex CLI can take audio as input was not
-checked. Check that first. If it cannot, give it spectrograms and the
-measurements, and call the result an analysis, not listening. Its opinion never
-replaces the owner's.
+**Codex listens too.** The owner confirms that Codex CLI with Astra 6.3 takes
+audio. Use it as a second pair of ears, by the method in section 4. The owner's
+ear has the last word.
 
 If a candidate wins, promoting it to the default is a new versioned voice, with
 the document, the tests and the LAB pair updated together. Its numbers live in
 `src/engine/combustion/candidates.js`; raise `revision` when they change.
 
-## 4. Two visual directions
+## 4. Play the Road: make the self-composing music much better
+
+Owner's request, December 22: rework the music that composes itself while
+driving, the alternative to the playlists. They liked it and want a real jump:
+**a better rise in BPM, better chords, and so on**, using Codex as a listener and
+what was learned on their Inaudita project. The December 22 work only cleaned its
+sound and levels; **no composition was changed**.
+
+### What exists
+
+| Score | How it is made | Tempo |
+| --- | --- | --- |
+| FRACTURE | Fully synthesized live. Ten four-bar sections in F minor, seventh and eleventh chords | 162–176 BPM, half-time below full speed |
+| JUNCTION | 24 complete eight-bar recordings | Native ladder, cap 168 BPM |
+| NIGHTSHIFT | 18 complete recordings, six states | 85–140 BPM drum families |
+| CUTWATER, LOWTIDE, NIGHTCAST, STILLWATER | Declared directions, nothing plays yet | — |
+
+FRACTURE renders without a browser, in about ten seconds:
+
+```bash
+node scripts/render-reference.mjs --drive reference --out renders/fracture-before.wav
+```
+
+`--drive scenes` holds each speed long enough to judge the material itself.
+
+### Order of work
+
+1. **Listen before writing.** Render FRACTURE on both drives and capture JUNCTION
+   and NIGHTSHIFT on a comparable one. Codex and the measurements list the faults
+   with timestamps; the owner says what they miss. Pick the three faults that
+   matter most.
+2. **FRACTURE, next version, as a candidate.** Harmony first (voice leading,
+   tension and release, a second key area or a borrowed chord at full speed), then
+   the climb, then fills, transitions and bass movement.
+3. **One new generative score**, chosen by the owner from two or three
+   one-minute sketches. NIGHTCAST, downtempo, is the suggested first: it is the
+   furthest from the two jungle scores and suits city speed.
+4. JUNCTION and NIGHTSHIFT afterwards: new arrangement and transitions before new
+   recorded material.
+
+### The BPM rise
+
+The owner wants to feel it more. An early engine that slid from 110 to 174 BPM
+with speed failed because it sounded like a record played faster
+([Music craft 3](MUSIC-CRAFT.md#3-tempo-and-why-it-barely-moves)). So make three
+versions on the same drive and let the owner choose:
+
+- **A.** Today's narrow range, with a much stronger half-time to full-time jump.
+- **B.** A wider climb in steps, each on a phrase boundary and announced by a fill.
+- **C.** B, plus a lift in harmony or register at each step.
+
+If a wider range wins, update Music craft 3 and the tempo tests in the same change.
+
+### What to bring from Inaudita
+
+Its method, not its files; that repository is private and stays read-only.
+
+- One clock and one chord loop for every part, so nothing can clash.
+- A palette per mood: its own chords, tempo, instruments and groove, instead of
+  one sound at several intensities.
+- Tests that refuse a melody note a semitone away from a sounding chord note.
+- Instruments computed once from a fixed seed, then played like samples: felt
+  piano, nylon string, vibraphone, drum kits with several takes. No outside audio.
+- Each part measured alone and in the mix, and auditions at matched loudness.
+
+Moving actual code from there needs the owner's explicit yes, because this
+repository is public.
+
+### How to listen with Codex
+
+1. Render before and after on the same drive, matched in loudness. A louder
+   version always seems better.
+2. Give neutral file names and swap the order in a second run. Include one pair of
+   identical files: if Codex finds a winner there, discard that run.
+3. Ask narrow questions and timestamps: where the energy rises, which chord
+   change feels wrong, what repeats too soon, what masks the bass, whether the
+   tempo rise sounds natural.
+4. Check every remark in the score or with a measurement before changing a note.
+5. Keep what the owner prefers, not what scores highest.
+
+Send whole mixes only. JUNCTION and NIGHTSHIFT contain licensed recordings: check
+their terms before sending them to Codex, and never send isolated loops.
+
+### Limits
+
+- The three accepted scores stay the default until the owner chooses. New
+  versions are selectable candidates.
+- Energy stays capped at 130 km/h; structure changes only on phrase boundaries;
+  braking changes the sound, never the composition.
+- FRACTURE has no automatic lead because the owner heard its old one as a
+  "keyboard". A new melody must be auditioned first.
+- Audio-thread cost stays near today's: FRACTURE takes about 7% of a test core.
+- Keep the credit to illobo/textStep and the consonance tests. Read
+  [Music contracts](agent-guide/music.md#authored-score) first and record what is
+  learned in Music craft.
+
+## 5. Two visual directions
 
 Generate exactly one image for BASALT and one for ORRERY with Codex CLI, from the
 prompts in the [briefs](VISUAL-DIRECTION-BRIEFS-2026-12-22.md), then let the owner
 choose A, B or neither. No implementation before the choice.
 
-## 5. Publish, when the owner says so
+## 6. Publish, when the owner says so
 
 Read [Canonical publication](agent-guide/delivery.md#canonical-publication) and
 the [deployment gate](DEPLOY.md#gate-for-every-development-deployment) first.
@@ -108,7 +203,7 @@ build stamp to `DEPLOY.md`, `CURRENT-STATE.md` and the changelog. Way back:
 `scripts/rollback-release.sh pre-revamp-20261222 --publish`. Merging to `main` is
 the owner's decision.
 
-## 6. In the Tesla
+## 7. In the Tesla
 
 1. Delay and loudness of the eight pads.
 2. UNDERWATER in normal and hard braking, and silence when only lifting off.
@@ -116,7 +211,7 @@ the owner's decision.
 4. Smoothness and heat after at least 20 minutes.
 5. Cabin bass, with the scores and with the Torque candidate.
 
-## 7. Instruction files: proposals waiting for approval
+## 8. Instruction files: proposals waiting for approval
 
 **Apply none of these until the owner approves them by number.** The review
 changed no instruction file. Its items 5, 6 and 7 were product documents and are

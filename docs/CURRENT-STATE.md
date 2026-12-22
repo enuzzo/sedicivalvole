@@ -154,7 +154,8 @@ Browser and office evidence never closes a physical gate
 
 ## Direction and queue
 
-- Next session, on the Mac: [handoff of December 22](HANDOFF-MAC-2026-12-22.md).
+- Next session, on the Mac: [handoff of December 22](HANDOFF-MAC-2026-12-22.md). It
+  includes the owner's request to rework the Play the Road music.
 - Waiting for the owner: Engine candidates by ear, and the choice between two new
   visual directions once their images exist
   ([briefs](VISUAL-DIRECTION-BRIEFS-2026-12-22.md)).

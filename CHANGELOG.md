@@ -1266,3 +1266,5 @@ No dated releases exist yet.
   - **Still open.** `scripts/qa-engine-lab.mjs` still looks for the headings from before the November 6 LAB redesign and cannot run; `qa:visual` needs the Mac.
 
 - 2026-12-23 01:00 `[handoff]`: The work continues on the owner's Mac: [handoff](docs/HANDOFF-MAC-2026-12-22.md) with sync, listening, image, publication and approval steps. Documentation only.
+
+- 2026-12-23 01:30 `[handoff]`: The Mac handoff now carries the owner's request to rework the Play the Road music (tempo rise, harmony, a new generative score) with Codex as a listener. Documentation only; no score changed.
