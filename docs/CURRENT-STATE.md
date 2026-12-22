@@ -126,7 +126,7 @@ the product remains experimental.
 
 | Gate | Command | What it proves |
 | --- | --- | --- |
-| Native tests | `npm test` in `prototype/drive-lab` | Models, audio graph, protocol, source contracts (1,202 cases on December 22; one of them needs the private `_references/` library) |
+| Native tests | `npm test` in `prototype/drive-lab` | Models, audio graph, protocol, source contracts (1,203 cases on December 22; one of them needs the private `_references/` library) |
 | Visual regression | `npm run qa:visual` | 16 frozen chrome screens at `773 × 601` and `390 × 844`, both appearances |
 | Response | `npm run qa:response` | Tap-to-sound and brake latency, frame pacing, score and FX cost, long-session memory |
 | Engine acoustics | `npm run qa:engine-acoustics` | Noise share, shift dips and cruise cut-outs, per voice and per LAB candidate |
