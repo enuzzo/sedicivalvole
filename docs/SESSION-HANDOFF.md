@@ -1,5 +1,9 @@
 # Session Handoff
 
+> **Historical record.** Kept for its decisions and evidence, not as a queue.
+> For what exists, what is live and what is open, read
+> [the current state](CURRENT-STATE.md).
+
 ## Pre-release maintenance published — October 4
 
 Canonical **20261004-1955.2928503**, VERSION **0.0.0**, is published and

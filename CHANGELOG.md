@@ -1236,3 +1236,27 @@ No dated releases exist yet.
   - **Result.** Default route: no fuel cut at steady cruise (was 0–2). With ±0.5 km/h GPS over 110 s of cruise: 0–1 (was 8–12). A few >3 dB load wobbles remain with noisy GPS.
   - **Verification.** Tests 1,187; credits 189; package identity 841. 47 files / 6,859,835 bytes uploaded; bare and cache-busted roots serve the build, and main JS/CSS and the combustion worklet match local SHA-256. Live V12 loads as a procedural engine with no console error, diagnostic sending paused in the checking browser. Postflight wrote nothing. Rollback tag `pre-combustion-v8-20261107` → `91f0ca8`.
   - **Still open.** Car listening of v8, and how noisy the Tesla's speed really is.
+
+- 2026-12-22 23:29 `[46f90d0]`: Effect pads and braking respond at once. Not published.
+  - **Cause.** A tap waited for a React commit before the audio graph moved, parameters glided even from silence, and all eight branches ran all the time. Braking was judged on a slow speed trend.
+  - **Change.** Pads act on touch; a branch at rest jumps to its setting and only the mix ramps; unused branches are unplugged. Braking follows the raw GPS steps. `npm run qa:response` measures it.
+  - **Result.** Tap to first audio change 115.9 → 0.3 ms; pad lit 121 → 20 ms. Idle FX graph 7.2 → 0.4% of a test core. UNDERWATER badge at 3.6 m/s² 628 → 268 ms, and now reachable with 1 Hz GPS (1.59 s). REVERB builds from an empty room, so its full tail arrives later than before.
+  - **Still open.** Output latency of the Tesla itself, and pad feel in the car.
+
+- 2026-12-22 23:51 `[e4203b2]`: The visuals answer the beat, and UNDERWATER is a place. Not published.
+  - **Change.** One live signal gives level, bass, beat and brake to the renderers without React. Aperture has lit bevels and light rings on the beat; Meridian reflects its portals on a damp road; PRTCL pulses; Gradient keeps its phase when speed changes. UNDERWATER bends, darkens and adds caustics in each language. Beat response belongs to Play the Road: with Soundtrack the visuals keep following only the road.
+  - **Result.** Software rendering, relative: PRTCL 51.4 → 58.8 fps, Drivey 11.6 → 14.6, Vertigo 10.6 → 12.4; Aperture, Meridian and Gradient level.
+  - **Verification.** Text fit 14/14. `qa:visual` fails 12 of 16 on the Linux test machine with the same shares as the untouched source (font rendering); baselines not changed, to be rerun on the Mac.
+  - **Still open.** Real frame rate on the Tesla.
+
+- 2026-12-23 00:00 `[bfea291]`: Steadier scores, effects and limiter. Not published.
+  - **Result.** The score engine renders bit-identical samples for about 40% less CPU before the new limiter. Bass distortion while limiting 1.5% → below 0.001%. Sampled scores +1.5 dB (`0.72` → `0.86`): FRACTURE to NIGHTSHIFT at 115 km/h 7.7 → 6.2 LU. PHASER at full no longer reaches +2 dBTP; UNDERWATER and REVERB no longer jump up or down. See Music craft 6.20.
+  - **Still open.** Low-volume listening of the three scores.
+
+- 2026-12-23 00:07 `[1e1e2a2]`: Three Engine LAB candidates beside the accepted v8: Rasp, Torque and Rasp + Torque. Not published.
+  - **Result.** `combustion.v8` stays the default, bit-identical. With Rasp + Torque the noise share flat out falls 2–6 dB and upshift dips shrink in five of eight voices; the V10 dips 1 dB more. Tables in the combustion document.
+  - **Still open.** All three need the owner's ear.
+
+- 2026-12-23 00:25 `[this commit]`: PHASER no longer snaps. Its sweep went below 0 Hz, where the filter sticks and lets a burst through: +0.4 to +1.7 dBTP at the authored hit with FRACTURE. The sweep now stays above 0 Hz up to the hit; peaks are below -2 dBTP. Not published.
+
+- 2026-12-23 00:25 `[this commit]`: README, modes and current state say what exists today; the old plan, roadmap and handoff carry a historical notice; two visual-direction briefs with image prompts wait for Codex.

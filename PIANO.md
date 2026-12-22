@@ -1,5 +1,9 @@
 # Sedicivalvole Work Plan
 
+> **Historical record.** Kept for its decisions and evidence, not as a queue.
+> For what exists, what is live and what is open, read
+> [the current state](docs/CURRENT-STATE.md). The notes on OPEN and BLOOM are closed: both effects are retired.
+
 ## Operational precedence — 2026-09-10
 
 Use the [current milestone reconciliation](docs/MILESTONE-CHECKLIST-2026-08-31.md#current-precedence--2026-09-10)

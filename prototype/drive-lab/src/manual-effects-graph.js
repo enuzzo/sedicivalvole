@@ -44,7 +44,7 @@ const LEVEL_TRIM_DB = Object.freeze({
   flanger: [-1, 0],
   reverb: [2.2, 3.4],
   underwater: [-4, -2.2],
-  phaser: [-4.6, 0],
+  phaser: [-5.2, 1],
 });
 const levelTrim = (id, shaped, stunt) => {
   const trim = LEVEL_TRIM_DB[id];
@@ -86,7 +86,9 @@ export function manualEffectParameters(values = {}) {
     manualUnderwaterTextureDrive: stunt.underwater * 4,
     phaserDry: Math.max(0.2, 1 - phaser * 0.24 - stunt.phaser * 0.56),
     phaserWet: phaser * 0.96 + stunt.phaser * 0.1,
-    phaserCenterHz: 420 + phaser * 380,
+    // The sweep stays above 0 Hz up to the authored hit: a stage pushed below it
+    // sticks at the bottom and lets a burst through on the way back.
+    phaserCenterHz: 420 + phaser * 880 + stunt.phaser * 800,
     phaserModulationHz: phaser * 980 + stunt.phaser * 1_000,
     phaserRateHz: 0.12 + phaser * 0.72 + stunt.phaser * 0.7,
     phaserFeedback: phaser * 0.48 + stunt.phaser * 0.12,

@@ -30,18 +30,20 @@ are historical verification records, not a promise about the current live build.
 
 Local [iPhone motion and phone-to-Tesla feasibility probes](docs/MOTION-FEASIBILITY-2026-09-18.md) now exercise sensor permission/quality and synthetic WebRTC timing. They are excluded from the deployed product; real iPhone/Tesla measurements and a trusted device execution path remain open.
 
-Engine now offers only **Mono, Rosso and Touring**, with their accepted audio calibration unchanged. Otto, Cinque and Turbine are retired from Intro, running selectors and LAB. Canonically verified build `20260908-2356`; [decision and validation](docs/ENGINE-RETAINED-VOICES-2026-09-08.md).
+**In one minute.** Open the page on the Tesla display while parked, choose Music
+or Engine, press START and drive.
 
-The owner-selected [Engine A/B listening LAB](docs/ENGINE-LISTENING-LAB-2026-09-08.md)
-compares the 0834 reference and 1102 refinement on one 68-second route, with
-local preference/notes and JSON export. The public default retains the 1102
-audio calibration. This supersedes the earlier pending-direction proposal.
+- **Music** plays three original scores that follow the road, or fixed recordings
+  that never change speed. The picture moves with speed, curves and beat.
+  Braking hard takes sound and picture underwater. Eight effect pads belong to
+  the passenger.
+- **Engine** turns GPS speed into one of eleven engine voices with automatic
+  virtual gears: three from recordings, eight from an original combustion
+  synthesizer.
 
-Engine listening refinement is live: second at 30 km/h, later urban third, focused recording layers, shorter pressure resonance and quieter turbo/turbine tones. Build `20260908-1143`; protected [A/B listening and saved notes](docs/ENGINE-LISTENING-LAB-2026-09-08.md); [real Tesla feedback, research and measured comparison](docs/ENGINE-LISTENING-REFINEMENT-2026-09-08.md).
-
-September 7 altitude correction: Stats now preserves reported GPS height and uses a visibly distinct terrain estimate when it is missing, including in Travel Report. See [behavior and validation](docs/ALTITUDE-FALLBACK-2026-09-07.md).
-
-September 7 reliability update: bounded automatic visual-load recovery, honest observation-gap accounting and active music attribution. See [diagnostics](docs/DIAGNOSTICS.md) and [owner decisions / next work](docs/OWNER-DECISIONS-2026-09-07.md).
+What exists, what is live and what still needs the car:
+[current state](docs/CURRENT-STATE.md). How the two modes work:
+[modes](docs/MODES.md). Every change, in order: [changelog](CHANGELOG.md).
 
 `sedicivalvole` is created and maintained solely by
 [enuzzo](https://github.com/enuzzo). No studio or company identity is claimed;
@@ -56,9 +58,9 @@ third-party work retains the credits and licences recorded below.
 > layers. The exact derived files, modifications, license, and direct reuse
 > authorization are recorded in `THIRD_PARTY_NOTICES.md`.
 
-> Current implementation: **Engine and Flux are equal primary modes.** Engine has
-> three characters: hybrid Mono and sampled Rosso/Touring; Flux has three adaptive scores, Soundtrack and a Visual
-> catalogue with independent Atlas, Discover and Stats for Nerds destinations.
+> Current implementation: **Engine and Music (internally Flux) are equal primary
+> modes.** Engine has eleven voices; Music has three adaptive scores, Soundtrack
+> and a visual catalogue with independent Atlas, Discover and Stats for Nerds.
 > Development diagnostics default to Dev/AUTO ON and send coordinate-free
 > reports every 15 active session minutes, with a persistent OFF switch.
 > This is an experimental development build, not a production release.
@@ -142,23 +144,9 @@ open; see [current evidence](docs/qa/2026-09-20-phone-design-review/README.md) a
 `sedicivalvole` turns speed, sound, and light into an atmospheric, useful, and memorable in-car experience. It is not a generic dashboard. Two equal primary modes share one motion signal and safety model while offering deliberately different audio and visual identities.
 
 The canonical development build is available at [sedicivalvole.app](https://sedicivalvole.app/).
-The September 7 canonical verification recorded version `0.0.0`, source commit `c6c16c4`, build
-`20260907-2328`. See [current state](docs/CURRENT-STATE.md) and the
-[reconciled work queue](docs/NIGHT-WORK-2026-09-07.md) for current verification
-and pending physical-device gates. Earlier launch evidence: compact previews and fresh choices pass
-658 native tests, 17 package checks, 17 launch-browser scenarios and live
-Jazz/Lobo/Engine startup at `773 × 601`. Earlier browser QA verified Road Sheet
-LIGHT/DARK/AUTO, the restored compact Music layout, deferred inactive score
-worklets, the Underwater-only vehicle response, palette isolation, focus, and
-on-screen transport, plus compact speed/network telemetry and the shared
-Gradient/Drivey/PRTCL contextual-control grammar. Native Tesla Media
-Session remains open, and the Jamendo/Illobo stutter correction now requires
-continuous physical listening after build `20260903-1752` failed despite
-measured network headroom. Diagnostic-driven checkpoint `26c4043` now requires
-observable contiguous buffer rather than trusting optimistic browser readiness,
-delays adjacent audio preload until the current track owns `30 s` of headroom,
-and attributes every media lifecycle event to its emitting deck. The correction
-is canonical and browser-verified; physical listening remains a separate gate.
+What is published, verified and still open is kept in one place, the
+[current state](docs/CURRENT-STATE.md), with every release in the
+[deployment record](docs/DEPLOY.md#release-table).
 
 The launch header places the yellow Buy Me a Coffee button after About, with the safety caption below the transparent brand mark/wordmark group. The same support control remains available in Session report, opening a centered dialog.
 
@@ -167,6 +155,13 @@ at full level; fresh movement restores it. Automatic idle blips reach about
 1800 RPM over 1.2 seconds.
 
 ## What exists today
+
+**December 22, in the repository and not yet published.** Pads and braking are
+heard and seen at once; Aperture, Meridian and PRTCL answer the beat; UNDERWATER
+bends and darkens the picture; the scores sit closer together in level and cost
+the audio thread less; three Engine candidates wait in the LAB. Numbers and open
+listening are in the [changelog](CHANGELOG.md) and
+[Music craft 6.19–6.20](docs/MUSIC-CRAFT.md).
 
 **Night Instrument (September 24).** The owner-selected interface direction
 turns the chrome into a lit instrument: plates of keys with LED state, an
@@ -331,7 +326,7 @@ The speed source is an explicit abstraction. GPS and the desktop simulator produ
 
 Confirmed product modes:
 
-- **Engine** — selectable engine-sound emulation on the owner-selected Telemetry surface. GEAPS offers hybrid Mono and sampled Rosso/Touring with automatic acoustic gears. Otto, Cinque and Turbine are retired from all selectors pending a different source approach. These are authored instruments, not measured vehicle replicas. See [integration and acceptance limits](docs/ENGINE-INTEGRATION-2026-09-07.md) and [source comparison](docs/ENGINE-SOURCE-COMPARISON-2026-09-08.md).
+- **Engine** — eleven engine voices on the owner-selected Telemetry cluster, with automatic acoustic gears. Mono, Rosso and Touring come from declared-MIT recordings; V8 Cross-plane, V8 Flat-plane, Flat-Six, V10, V12, Five Turbo, Boxer Rumble and Straight Six come from an original [combustion synthesizer](docs/ENGINE-COMBUSTION-2026-11-06.md). The protected LAB compares voices and unreleased candidates on one 68-second route. These are authored instruments, not measured vehicle replicas. Car listening remains open.
 - **Music** (internally Flux) — adaptive music driven by speed and motion, currently with eleven driver-facing Visual choices: nine selectable rendered environment families plus the DISCOVER 07 Passenger Index and STATS FOR NERDS 09 destinations. Aperture is the accepted default and begins as a rigid square wall that recedes and disappears at the existing tunnel terminus by `40 km/h`. Vertigo embeds the original Codrops/Tympanus Interstate 7 runtime unchanged behind an external speed/FOV and palette bridge. Meridian is a low, stable corridor alternating open oblique blades with folded, palette-lit galleries, luminous seams and longitudinal shoulder planes. ATLAS follows the trusted position and travel bearing above an OpenFreeMap city. Air Atlas displays nearby aircraft; Veduta follows admitted GPS through an illustrated Anime, Manga or Watercolor landscape for the owner-authorized real-car trial. DRIVEY embeds the original Rezmason road, levels, traffic, cameras and rendering pipeline behind a narrow bridge that retains upstream automatic curve following, uses VERTIGO's quadratic road response to compensate Drivey's nonlinear cruise physics, holds the player lane-centred at zero, keeps only deterministically opposing GPS-speed-matched NPC traffic, and renders every theme's native accent/secondary pair; one compact text-only control cycles Normal/Wire rendering with the familiar forward view fixed; old camera preferences migrate without losing render mode. PRTCL adapts the authorized Fractal Frequency and Axiom formulas into one bounded WebGL2 field; Murmuration is temporarily outside the active product. Road speed changes both its complete form and point scale, while braking UNDERWATER moves through one continuous envelope instead of snapping; Fractal's deepest brake state is 25% larger than the previous minimum. A compact text-only `TYPE` button cycles the two active families while the existing `PALETTE` control remains separate. `GRADIENT 08` is one ShaderGradient family whose persistent in-visual `VARIANT` control cycles Japanese Mist, Acid Orchard, and Chromatic Silk. Gradient, Drivey, and PRTCL share one top-left `112 px` switch column, `48 px` minimum touch geometry, padding, and label/value hierarchy so the control location remains learned across visuals; Drivey uses a single Render control in that same position. Each Gradient variant retains its selected geometry and motion, adopts the active product palette with one derived third colour, and visibly folds and densifies during braking before restoring on release. Splash and running Visual catalogues omit internal-choice counts; the running drawer alone keeps stable `01–08` catalogue numbering. Selecting Discover opens its passenger surface over Aperture and closing it returns to that real field. This is the mode currently implemented as Drive Lab.
 
 Shared foundations include the GPS/Demo speed source, integrated diagnostics, master Stop/Mute, reduced motion, renderer fallback, and touch-first safety behavior. The mode switch will remain clearly identifiable and reachable from both experiences.

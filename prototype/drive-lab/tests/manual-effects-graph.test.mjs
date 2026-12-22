@@ -279,3 +279,12 @@ test("an effect changes the sound without jumping the volume, and rest is exact 
   assert.ok(full.reverb > 1.6 && full.reverb < 2);
   for (const id of ["bassDrive", "radioCut", "highCut"]) assert.equal(full[id], 1);
 });
+
+test("the phaser sweep stays above 0 Hz up to its authored hit", () => {
+  for (let value = 0.05; value <= 0.8; value += 0.05) {
+    const { phaserCenterHz: centre, phaserModulationHz: sweep } = manualEffectParameters({ phaser: value });
+    for (let stage = 0; stage < 4; stage += 1) {
+      assert.ok(centre * (1 + stage * 0.34) - sweep * (1 + stage * 0.2) > 100, `${value} stage ${stage}`);
+    }
+  }
+});

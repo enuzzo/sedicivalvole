@@ -1802,6 +1802,9 @@ steady 115 km/h. These are measurements, not cabin acceptance.
   jumps in level is judged by its level. `LEVEL_TRIM_DB` now holds each of the
   four within about 2.5 LU of the dry FRACTURE programme. The band effects are
   left alone: removing energy is what they do.
+- **A level fault can be a sweep fault.** After the trim PHASER still spiked
+  about every 2.5 s. Its LFO pushed the stages below 0 Hz, where a filter sticks
+  and then lets a burst through. Raising the centre fixed what more trim did not.
 - **Limiter.** The old stage reached its gain in 0.1 ms and released at once, so
   under a bass note the gain moved inside each cycle: 1.5% harmonic distortion at
   45 Hz, 3 dB over the ceiling. The new one looks 2 ms ahead, slides, and holds

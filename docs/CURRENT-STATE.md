@@ -10,15 +10,14 @@ the [DEPLOY release table](DEPLOY.md#release-table).
 
 ## Live release
 
-- Canonical [https://sedicivalvole.app/](https://sedicivalvole.app/) serves
-  **20261023-1706.92cd1d7**: the owner-authorized Veduta real-car trial,
-  alongside October 4 GPS maintenance, Night Instrument, passenger remote
-  and predictive/full-body Engine. Tests pass 1,152 cases, compiled chrome
-  16/16, text fit 14/14, package identity 840 hashes and canonical browser HTTPS
-  20 identity/cache checks. All three media render with synthetic GPS on the
-  public build; this does not establish physical Tesla acceptance
-  ([release](DEPLOY.md#veduta-loading-follow-up--2026-10-23),
-  [performance evidence](VEDUTA-PERFORMANCE-2026-10-23.md)).
+- Canonical [https://sedicivalvole.app/](https://sedicivalvole.app/): the last
+  recorded publication is **20261107-1937.722ae72** (November 7, combustion
+  voices v8), with its checks in
+  [DEPLOY](DEPLOY.md#combustion-voices-v8--2026-11-07). The Veduta real-car trial
+  of October 23 remains part of it.
+- **Not published:** the December 22 work on branch
+  `claude/laughing-hopper-ufw41r`: faster effects and braking, the beat in the
+  visuals, a cheaper and steadier score engine, and three Engine LAB candidates.
 - Rollback: `scripts/rollback-release.sh <tag-or-commit> [--publish]`, with the
   source tags `pre-night-instrument-20260924`, `pre-structural-20260924` and
   `pre-engine-20260924`, plus `pre-veduta-20261023` at prior live `2928503`
@@ -80,7 +79,7 @@ the product remains experimental.
   trial, plus the
   passenger destinations DISCOVER and STATS FOR NERDS. Aperture, Meridian and
   PRTCL bend with fresh, trusted GPS heading and return to neutral on loss or
-  reduced motion. [Visuals](agent-guide/visuals.md).
+  reduced motion; in Play the Road they also answer the beat. [Visuals](agent-guide/visuals.md).
 - **Play the Road.** JUNCTION (sampled Jungle), FRACTURE (generative Jungle / Drum
   and Bass with 10 four-bar sections, `162–176 BPM`) and NIGHTSHIFT (sampled
   Synth-pop, `85–140 BPM`) are ready. CUTWATER, LOWTIDE, NIGHTCAST and
@@ -91,14 +90,15 @@ the product remains experimental.
 - **Performance FX.** Eight pads — FLANGER, REVERB, UNDERWATER, PHASER,
   BITCRUSH, BASS CUT, MID FOCUS, HIGH CUT — where the three band effects are
   clean fourth-order filters; braking UNDERWATER has its own master.
-- **Engine.** Three profiles (Mono, Rosso, Touring) from declared-MIT sample
+- **Engine.** Eleven voices. Mono, Rosso and Touring come from declared-MIT sample
   banks with a dry full-body voicing, automatic virtual gears, RPM that follows
   a predicted GPS speed between samples, clutch slip on pull-away, a race
   cluster (LED tachometer, closing shift lights, equal plates, oscilloscope
   traces) and one TAMARRO show-off key; the protected LAB compares Refined and
   Full body. Since November 7 eight more voices from an original combustion
-  synthesizer are public too (owner decision), and the LAB still compares each
-  against Rosso; car listening remains open.
+  synthesizer are public too (owner decision). The LAB compares each against
+  Rosso and, since December 22, against three unreleased candidates of itself;
+  car listening remains open.
   [Engine](agent-guide/engine.md).
 - **Maps and places.** Atlas and Air Atlas on MapLibre, Discover's nearby
   Wikipedia/OSM index with send-to-navigation, and Stats for Nerds, under the
@@ -126,8 +126,10 @@ the product remains experimental.
 
 | Gate | Command | What it proves |
 | --- | --- | --- |
-| Native tests | `npm test` in `prototype/drive-lab` | Models, audio graph, protocol, source contracts (1,152 cases for the October 23 Veduta loading build) |
+| Native tests | `npm test` in `prototype/drive-lab` | Models, audio graph, protocol, source contracts (1,202 cases on December 22; one of them needs the private `_references/` library) |
 | Visual regression | `npm run qa:visual` | 16 frozen chrome screens at `773 × 601` and `390 × 844`, both appearances |
+| Response | `npm run qa:response` | Tap-to-sound and brake latency, frame pacing, score and FX cost, long-session memory |
+| Engine acoustics | `npm run qa:engine-acoustics` | Noise share, shift dips and cruise cut-outs, per voice and per LAB candidate |
 | Text fit | `npm run qa:text-fit` | No clipped chrome text across 14 running, muted, brake-off, visual and Engine states |
 | Interface QA | `scripts/qa-night-instrument.mjs` | Running chrome, surfaces, geometries and a real local display↔phone pairing |
 | Curve QA | `scripts/qa-visual-curves.mjs` | Aperture/Meridian through the real geolocation callback |
@@ -152,6 +154,9 @@ Browser and office evidence never closes a physical gate
 
 ## Direction and queue
 
+- Waiting for the owner: Engine candidates by ear, and the choice between two new
+  visual directions once their images exist
+  ([briefs](VISUAL-DIRECTION-BRIEFS-2026-12-22.md)).
 - Standing order from [owner decisions](OWNER-DECISIONS-2026-09-07.md):
   reliability, then Engine, then iPhone.
 - September 24 owner decisions after the Night Instrument release: structural

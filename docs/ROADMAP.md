@@ -1,5 +1,9 @@
 # Roadmap
 
+> **Historical record.** Kept for its decisions and evidence, not as a queue.
+> For what exists, what is live and what is open, read
+> [the current state](CURRENT-STATE.md).
+
 ## Next-work direction — September 18
 
 Current canonical **20260918-2212.721274c** completes **N01**: Drivey uses the
