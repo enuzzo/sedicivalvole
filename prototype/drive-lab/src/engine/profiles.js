@@ -2,6 +2,7 @@ import { bac_mono, ferr_458, procar } from "./upstream/configurations.ts";
 import inventory from "./source-inventory.json" with { type: "json" };
 import { VIRTUAL_WHEEL_RADIUS_M } from "./gearbox.js";
 import { COMBUSTION_ENGINES } from "./combustion/engines.js";
+import { combustionCandidate } from "./combustion/candidates.js";
 
 const sources = new Map(inventory.audio.map(asset => [asset.source.replace(/^public\//, ""), asset]));
 const road = (gears, finalDrive, upshiftKmh, downshiftKmh, loadHoldKmh) => Object.freeze({
@@ -80,6 +81,12 @@ function combustionVoices() {
 // 3,500 rpm or more.
 export function combustionRoadScale(spec) {
   return Math.min(1.025, Math.max(0.88, spec.redlineRpm / 8000));
+}
+/** A combustion voice with one listening candidate (LAB only, see combustion/candidates.js). */
+export function combustionCandidateProfile(id, candidateId) {
+  const profile = engineProfile(id), { refine } = combustionCandidate(candidateId);
+  if (profile.voice?.model !== "combustion") throw new RangeError("Candidates exist only for combustion voices");
+  return { ...profile, voice: { ...profile.voice, overrides: { refine } } };
 }
 export function engineProfile(id) {
   const found = ENGINE_PROFILES.find(profile => profile.id === id);

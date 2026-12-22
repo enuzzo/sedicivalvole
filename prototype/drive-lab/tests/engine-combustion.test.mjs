@@ -4,6 +4,7 @@ import vm from "node:vm";
 import { buildSync } from "esbuild";
 import { CombustionEngine } from "../src/engine/combustion/dsp.js";
 import { COMBUSTION_ENGINES, COMBUSTION_ENGINE_IDS } from "../src/engine/combustion/engines.js";
+import { COMBUSTION_CANDIDATES } from "../src/engine/combustion/candidates.js";
 import { aWeightedDb, silenceNoise } from "../scripts/engine-acoustics/measure.mjs";
 
 const root = new URL("../", import.meta.url).pathname;
@@ -264,4 +265,47 @@ test("on the limiter the crank bounces with the ignition cut, a few hundred rpm 
   // Off the limit the dip recovers fully.
   for (let block = 0; block < 200; block++) engine.process(left, right, 128, [spec.limiterRpm * 0.8], [0.5], [0], 1, 1);
   assert.equal(engine.limiterDip, 0);
+});
+
+// December 22: LAB-only refinements. The accepted sound must not move because they exist.
+test("a combustion candidate is inert when off, and calmer in noise at the same level when on", () => {
+  for (const id of COMBUSTION_ENGINE_IDS) {
+    const published = steady(id, { rpm: 4200, load: 0.95, seconds: 1.4 }).mono;
+    assert.deepEqual(steady(id, { rpm: 4200, load: 0.95, seconds: 1.4, spec: { refine: {} } }).mono, published, `${id}: empty refinement`);
+  }
+  for (const { id: candidate, refine } of COMBUSTION_CANDIDATES) for (const id of COMBUSTION_ENGINE_IDS) {
+    for (const [rpm, loadValue] of [[1800, 0.25], [4200, 0.95]]) {
+      const options = { rpm, load: loadValue, seconds: 1.4, settle: 0.6, events: 0 };
+      const measure = extra => {
+        const full = steady(id, { ...options, spec: extra }).mono;
+        const quiet = steady(id, { ...options, spec: { ...silenceNoise(COMBUSTION_ENGINES[id]), ...extra } }).mono;
+        assert.ok(full.every(value => Number.isFinite(value) && Math.abs(value) < 1), `${id} ${candidate} ${rpm}`);
+        const level = aWeightedDb(full);
+        return { level, noise: aWeightedDb(full.map((value, i) => value - quiet[i])) - level };
+      };
+      const before = measure({}), after = measure({ refine });
+      assert.ok(Math.abs(after.level - before.level) < 2, `${id} ${candidate} ${rpm}: level ${(after.level - before.level).toFixed(1)} dB`);
+      if (refine.jet) assert.ok(after.noise < before.noise + 0.5, `${id} ${candidate} ${rpm}: noise ${before.noise.toFixed(1)} → ${after.noise.toFixed(1)}`);
+    }
+  }
+});
+
+test("torque returning after a shift pushes the body softly, and never at a steady throttle", () => {
+  const { refine } = COMBUSTION_CANDIDATES.find(item => item.id === "v9-torque");
+  const render = (id, thump, load) => {
+    const engine = new CombustionEngine(48000, { ...COMBUSTION_ENGINES[id], refine: { ...refine, thump } }), left = new Float32Array(128), right = new Float32Array(128), out = [];
+    for (let block = 0; block < 600; block++) { engine.process(left, right, 128, [2800], [load(block * 128 / 48000)], [0], 1, 0); out.push(...left); }
+    return out;
+  };
+  const shift = t => t < 1 ? 1 : t < 1.1 ? 0.5 : Math.min(1, 0.5 + (t - 1.1) / 0.06 * 0.5);
+  for (const id of COMBUSTION_ENGINE_IDS) {
+    const plain = render(id, 0, shift), pushed = render(id, refine.thump, shift);
+    const push = pushed.map((value, i) => value - plain[i]).slice(48000), voice = rms(plain.slice(24000, 48000));
+    assert.ok(Math.max(...push.map(Math.abs)) < 0.2, `${id}: a knock`);
+    assert.ok(rms(push.slice(4800, 12000)) > voice * 0.2, `${id}: inaudible`);
+    // Within a quarter of a second it is over.
+    assert.ok(rms(push.slice(-4800)) < voice * 0.05, `${id}: it rings`);
+  }
+  const steadyPush = render("v12", refine.thump, () => 0.45), steadyPlain = render("v12", 0, () => 0.45);
+  assert.ok(steadyPush.slice(24000).every((value, i) => Math.abs(value - steadyPlain[24000 + i]) < 1e-4), "a steady throttle pushes");
 });

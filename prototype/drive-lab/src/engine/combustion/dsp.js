@@ -102,7 +102,7 @@ class Delay {
  * reflection coefficients and `lossHz` the wall/turbulence damping per trip.
  */
 class Pipe {
-  constructor(rate, maxSeconds) { this.line = new Delay(Math.ceil(rate * maxSeconds * 2) + 8); this.delay = 8; this.loop = 0; this.low = 0; this.loss = 0.5; }
+  constructor(rate, maxSeconds) { this.line = new Delay(Math.ceil(rate * maxSeconds * 2) + 8); this.delay = 8; this.loop = 0; this.low = 0; this.loss = 0.5; this.lead = 0; this.last = 0; }
   tune(rate, seconds, loop, lossHz) {
     this.delay = Math.max(2, seconds * rate); this.loop = loop; this.loss = onePoleHz(rate, lossHz);
   }
@@ -111,7 +111,23 @@ class Pipe {
     this.line.write(x + this.loop * this.low);
     return this.line.read(this.delay);
   }
+  /**
+   * The same pipe with finite-amplitude sound: pressure peaks travel faster than
+   * troughs, so a strong pulse steepens on its way (`reach` samples per unit of
+   * pressure). The slew bound keeps the wave from folding over itself.
+   */
+  stepSteep(x, reach) {
+    this.low += this.loss * (this.line.read(2 * this.delay) - this.low);
+    this.line.write(x + this.loop * this.low);
+    const lead = clamp(reach * this.last, -this.delay * 0.25, this.delay * 0.25);
+    this.lead += clamp(lead - this.lead, -STEEP_SLEW, STEEP_SLEW);
+    this.last = this.line.read(this.delay - this.lead);
+    return this.last;
+  }
 }
+
+// Largest change of a steepened pipe's delay, in samples per sample.
+const STEEP_SLEW = 0.6;
 
 /** Speed of sound in hot exhaust gas (m/s); gamma ≈ 1.34, R ≈ 288 J/kg·K. */
 const soundSpeed = kelvin => 19.65 * Math.sqrt(kelvin);
@@ -138,6 +154,9 @@ const TIP_VACUUM = 0.35;
 // about an ECU's cut-off delay, and longer than the dips that whole-km/h GPS
 // noise can leave in the load at a steady cruise (v8; 0.4 s in v7).
 const FUEL_CUT_DELAY = 1.0;
+// Torque returning through the mounts: one soft push at the body's low mode.
+// The dead band ignores the small load wobble that whole-km/h GPS leaves.
+const THUMP_HZ = 48, THUMP_DEAD = 0.05, THUMP_MAX = 0.2;
 const jetNoise = throttle => JET_FLOOR + (1 - JET_FLOOR) * throttle * throttle * throttle;
 const roarNoise = throttle => ROAR_FLOOR + (1.3 - ROAR_FLOOR) * throttle * throttle;
 
@@ -172,6 +191,8 @@ const DEFAULTS = Object.freeze({
   // and the burn itself breathes. Fractions of rpm and of combustion strength.
   idleLife: { hunt: 0.012, sag: 0.06, flare: 0.03, accessoryLoad: 0.08, breath: 0.07, edge: 0.12 },
   cabin: 0.3, bodyHz: 52, bodyDb: 3, cabinGainHz: 65, cabinGainDb: 8,
+  // Listening candidates only (./candidates.js); null keeps the published voice.
+  refine: null,
   bankSkew: 0.045, idleLift: 1.5, lightLift: 0.6, near: 0.85, far: 0.7, width: 0.55, drive: 1.6, gain: 0.5,
 });
 
@@ -258,6 +279,9 @@ export class CombustionEngine {
     this.theta = random.next() * 720;
     this.rpm = spec.idleRpm; this.throttle = 0; this.throttleFast = 0; this.peakThrottle = 0;
     this.overrun = 0; this.closedFor = 0; this.valve = 0; this.cut = false; this.temperature = 620;
+    // Candidates: fast header gas, and torque returning into the car's body.
+    this.headerTemperature = 620; this.tunedHeader = NaN;
+    this.thumpMode = new Biquad().design("bandpass", rate, THUMP_HZ, 1.3);
     this.drift = 0; this.wander = 0; this.wanderTarget = 0;
     this.spool = 0; this.releaseEnvelope = 0; this.releasePhase = 0; this.surge = 0;
     this.whinePhase = 0; this.whistlePhase = 0; this.whistleDrift = 0;
@@ -294,8 +318,9 @@ export class CombustionEngine {
   designFixed() {
     const { rate, spec } = this, muffler = spec.muffler;
     for (let bank = 0; bank < 2; bank++) {
-      this.openLow[bank].design("lowpass", rate, muffler.openHz, 0.55);
-      this.openLow2[bank].design("lowpass", rate, muffler.openHz * 1.25, 0.55);
+      const openHz = muffler.openHz * (spec.refine?.open ?? 1);
+      this.openLow[bank].design("lowpass", rate, openHz, 0.55);
+      this.openLow2[bank].design("lowpass", rate, openHz * 1.25, 0.55);
       const cabin = clamp(spec.cabin, 0, 1), cabinHz = 9000 * Math.pow(1400 / 9000, cabin);
       this.cabinLow[bank].design("lowpass", rate, cabinHz, 0.6);
       this.body[bank].design("peaking", rate, spec.bodyHz, 1.1, spec.bodyDb);
@@ -314,10 +339,13 @@ export class CombustionEngine {
    * a 0.04 % pitch change; 0.004 throttle moves the muffler corner by 0.1 %).
    */
   tune(force = false) {
-    if (!force && Math.abs(this.temperature - this.tunedTemperature) < 0.5 && Math.abs(this.throttle - this.tunedThrottle) < 0.004) return;
+    const headerGas = this.spec.refine?.gasUp ? this.headerTemperature : this.temperature;
+    if (!force && Math.abs(this.temperature - this.tunedTemperature) < 0.5 && Math.abs(headerGas - this.tunedHeader) < 0.5
+      && Math.abs(this.throttle - this.tunedThrottle) < 0.004) return;
+    this.tunedHeader = headerGas;
     this.tunedTemperature = this.temperature; this.tunedThrottle = this.throttle;
     const { rate, spec } = this;
-    const hot = soundSpeed(this.temperature), cooler = soundSpeed(this.temperature * 0.72 + 80);
+    const hot = soundSpeed(headerGas), cooler = soundSpeed(this.temperature * 0.72 + 80);
     const header = spec.header;
     for (let i = 0; i < this.count; i++) {
       const loop = header.collector * 0.88; // collector reflection × mostly closed valve
@@ -366,7 +394,8 @@ export class CombustionEngine {
     // would otherwise fuse their bursts into a steady hiss: scale by firing density
     // so the turbulence stays a texture under the harmonics, not on top of them.
     const density = Math.sqrt(160 / Math.max(160, rpm * this.count / 120));
-    const crack = Math.pow(clamp(this.exhaustAmp[i], 0, 1.5), 1.5), jet = jetNoise(throttle);
+    const crack = Math.pow(clamp(this.exhaustAmp[i], 0, 1.5), 1.5);
+    const jet = jetNoise(throttle) * (1 - (1 - (spec.refine?.jet ?? 1)) * throttle);
     this.burst[i] = crack * spec.pulse.grit * jet * density * (0.7 + 0.6 * random.next());
     const speed = clamp(rpm / spec.redlineRpm, 0.05, 1.2);
     this.displacementAmp[i] = spec.pulse.displacement * (0.55 + 0.45 * Math.sqrt(speed));
@@ -439,6 +468,7 @@ export class CombustionEngine {
     const kFade = 1 / (rate * 0.01);
     const kTip = Math.exp(-1 / (rate * 0.15));
     const mufflerQuiet = spec.muffler.quiet;
+    const refine = spec.refine, steepen = (refine?.steepen ?? 0) * rate / 48000, thump = (refine?.thump ?? 0) / spec.gain;
     this.events = events > 0.5 ? 1 : 0;
     for (let n = 0; n < frames; n++) {
       // --- Controls -------------------------------------------------------
@@ -506,7 +536,8 @@ export class CombustionEngine {
       // --- Slow state (every 64 samples) ---------------------------------
       if ((this.retune++ & 63) === 0) {
         const workTarget = 560 + 520 * Math.pow(this.throttle, 0.7) * (0.45 + 0.55 * clamp(rpm / spec.redlineRpm, 0, 1));
-        this.temperature += (workTarget - this.temperature) * (1 - Math.exp(-64 / (rate * (workTarget > this.temperature ? 3.5 : 9))));
+        this.temperature += (workTarget - this.temperature) * (1 - Math.exp(-64 / (rate * (workTarget > this.temperature ? refine?.wallUp ?? 3.5 : refine?.wallDown ?? 9))));
+        if (refine?.gasUp) this.headerTemperature += (workTarget - this.headerTemperature) * (1 - Math.exp(-64 / (rate * (workTarget > this.headerTemperature ? refine.gasUp : refine.gasDown))));
         this.drift = slowNoise(this.drift, 1 - Math.exp(-64 / (rate * 0.4)), random.gauss() * 0.7);
         this.burstDecay = Math.exp(-1 / (rate * (0.0042 - 0.003 * clamp(rpm / spec.redlineRpm, 0, 1))));
         // Life: the foot wanders (0.15 and 0.7 Hz) and the road and driveline
@@ -605,7 +636,7 @@ export class CombustionEngine {
       const muffler = spec.muffler, valve = this.valve, revs = clamp(rpm / spec.redlineRpm, 0, 1);
       for (let bank = 0; bank < 2; bank++) {
         const into = (bank ? c1 : c0) + (bank ? pop1 : pop0);
-        const main = this.mains[bank].step(into);
+        const main = steepen > 0 ? this.mains[bank].stepSteep(into, steepen * this.throttle * (0.4 + 0.6 * revs)) : this.mains[bank].step(into);
         let quiet = this.chambers[bank].step(main);
         if (muffler.resonatorHz > 0) quiet = this.resonator[bank].step(quiet);
         quiet = this.mufflerLow2[bank].step(this.mufflerLow[bank].step(quiet));
@@ -670,7 +701,13 @@ export class CombustionEngine {
       // --- Mix, perspective, saturation ----------------------------------
       const spread = spec.width;
       const ex0 = this.output[0], ex1 = this.output[1];
-      const centre = induction + mechanical + forcedOut;
+      let centre = induction + mechanical + forcedOut;
+      if (thump > 0) {
+        // Only torque returning to a turning engine: not idle, not a pedal snapped
+        // from closed (the tip-in bark already owns that).
+        const push = clamp(this.throttleFast - this.throttle - THUMP_DEAD, 0, THUMP_MAX) * moving * smoothstep(this.throttle / TIP_VACUUM) * (1 - this.tip);
+        centre += this.thumpMode.step(push) * thump;
+      }
       let l = (ex0 * (1 + spread) + ex1 * (1 - spread)) * 0.5 + centre;
       let r = (ex1 * (1 + spread) + ex0 * (1 - spread)) * 0.5 + centre;
       // Valve-shut exhaust is quieter overall (the muffler is doing its job).
@@ -679,7 +716,8 @@ export class CombustionEngine {
       const idleness = (1 - smoothstep((rpm - spec.idleRpm) / spec.idleRpm)) * (1 - throttle);
       // Light load is lifted a little too, so town and lifts keep a voice.
       const light = 1 - throttle;
-      const level = spec.gain * (0.72 + 0.28 * valve) * (1 + (spec.idleLift - 1) * idleness) * (1 + spec.lightLift * light * light) * (1 + spec.tipIn.level * this.tip);
+      const level = spec.gain * (0.72 + 0.28 * valve) * (1 + (spec.idleLift - 1) * idleness) * (1 + spec.lightLift * light * light) * (1 + spec.tipIn.level * this.tip)
+        * (1 + (refine?.lift ?? 0) * throttle * revs); // gives back the level that the removed noise carried
       l *= level; r *= level;
       this.dc[0] = this.subGuard[0].step(this.cabinGain[0].step(l));
       this.dc[2] = this.subGuard[1].step(this.cabinGain[1].step(r));

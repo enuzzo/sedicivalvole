@@ -550,3 +550,59 @@ smoothing the demand further would slow every response.
 offsets (fails on v7). The tool test replays a 54 km/h cruise with ±0.5 km/h
 GPS for two engines (fails on v7). The fuel-cut test now holds a 0.8 s dip
 and the first 0.9 s of a lift fuelled.
+
+## Listening candidates v9 — December 22
+
+Three refinements of the published voices, selectable in the protected Engine
+LAB and nowhere else. **`combustion.v8` stays the default and its render is
+bit-identical**: the new code runs only when a voice carries `refine`
+(`src/engine/combustion/candidates.js`). Nothing below is listening acceptance.
+
+**How to compare.** Engine LAB → a combustion voice → `Published / Rasp /
+Torque / Rasp + Torque`. With a candidate, A is that engine as published and B
+the same engine refined, on the same 68-second route. Saved verdicts carry the
+source ids (`combustion.v8:v12` against `combustion.v9-full.1:v12`). Bump the
+candidate's `revision` whenever its numbers change.
+
+| Candidate | What changes | What to listen for |
+| --- | --- | --- |
+| Rasp (`v9-rasp`) | Pressure peaks travel faster than troughs, so strong pulses steepen in the main pipe; the open path lets the new harmonics through; valve-jet noise drops with throttle | More metal and less breath at 80–130 km/h; city almost unchanged |
+| Torque (`v9-torque`) | Header gas follows the pedal in 0.3 s (0.7 s down) while the rest of the system takes 30–60 s; torque returning after a shift pushes a 48 Hz body mode once | One soft push per upshift, never a knock; tone opening with the pedal |
+| Rasp + Torque (`v9-full`) | Both | Still the same engine, only more alive? No boom or rattle on the return to 0 |
+
+These are three of the research leads listed under v5. Two remain: path
+summation of banks and tailpipes, and the +8 dB cabin shelf, which only the car
+can judge.
+
+**Noise share** (`noise --candidate v9-full`, dBA against the whole voice).
+
+| Engine | 110 km/h | Flat out |
+| --- | --- | --- |
+| V8 Cross-plane | -19.1 → -21.9 | -4.5 → -10.5 |
+| Flat-Six | -17.1 → -18.6 | -3.8 → -6.9 |
+| V12 | -19.3 → -19.9 | -6.0 → -7.8 |
+| Five Turbo | -17.7 → -19.6 | -3.1 → -5.7 |
+
+Idle is unchanged. A-weighted level stays within 2 dB of the published voice in
+every measured scene.
+
+**Upshift level dip** (`drive --candidate v9-full`, default route).
+
+| Engine | v8 | v9-full |
+| --- | --- | --- |
+| V8 Cross-plane | -4.6 | -2.5 |
+| V8 Flat-plane | -4.2 | -2.4 |
+| Flat-Six | -4.6 | -3.2 |
+| V10 | -3.6 | -4.6 |
+| V12 | -3.1 | -3.0 |
+| Five Turbo | -6.6 | -2.9 |
+| Boxer Rumble | -5.3 | -2.7 |
+| Straight Six | -2.8 | -3.1 |
+
+The V10 dips 1 dB more: listen to its upshifts first. Upshift count, pops,
+overrun and cruise cut-outs are the same as v8; cruise fuel cuts and dips are 0.
+
+**Tests.** An empty refinement renders exactly the published samples; every
+candidate stays finite, below full scale and within 2 dB; the shift push is
+audible, below 0.2 peak, over within a quarter of a second and absent at a
+steady throttle; a candidate note names both sources.

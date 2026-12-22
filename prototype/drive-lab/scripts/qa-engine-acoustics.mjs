@@ -13,10 +13,12 @@
 //   --engines a,b       combustion voices (default: all eight)
 //   --baseline <ref>    also measure the source tree at a Git ref, e.g. a
 //                       pre-combustion-* rollback tag, and print it first
+//   --candidate <id>    also measure a LAB candidate (src/engine/combustion/candidates.js),
+//                       printed after the published voice
 //   --route <json>      drive: [[seconds, km/h], ...] (default: 100 s town/highway)
 //   --gps-noise <km/h>  drive: speed noise before whole-km/h rounding (default 0.25)
 //   --wav               drive: write the whole replay per engine and tree
-//   --excerpt a-b,c-d   drive: with --baseline, one before/after WAV per engine
+//   --excerpt a-b,c-d   drive: with --baseline or --candidate, one before/after WAV per engine
 //   --trace a-b         drive: print the 50 ms trace between a and b seconds
 //   --out <dir>         WAV directory (default output/engine-acoustics)
 //   --sources           noise: break the share down per source
@@ -29,6 +31,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DRIVE_ROUTE, RATE, NOISE_SOURCES, aWeightedDb, cruiseSegments, silenceNoise, teslaGps, writeWav } from "./engine-acoustics/measure.mjs";
 import { driveMetrics, loadEngineSources, replayDrive } from "./engine-acoustics/replay.mjs";
+import { combustionCandidate } from "../src/engine/combustion/candidates.js";
 
 // Steady scenes as the runtime drives them: load = 0.08 + 0.92 × throttle.
 const SCENES = [["idle", spec => spec.idleRpm, 0.08], ["50 km/h", () => 1800, 0.25], ["110 km/h", () => 2700, 0.45],
@@ -49,7 +52,7 @@ function parse(argv) {
 const range = text => text.split(",").map(part => part.split("-").map(Number));
 
 /** Source trees to measure: the baseline ref (extracted with git archive) first, then this checkout. */
-function trees(baseline) {
+function trees(baseline, candidate) {
   const list = [], cleanups = [];
   if (baseline) {
     const sha = execFileSync("git", ["rev-parse", "--short", `${baseline}^{commit}`], { cwd: repository, encoding: "utf8" }).trim();
@@ -58,7 +61,8 @@ function trees(baseline) {
     list.push({ label: `${baseline} (${sha})`, short: "before", root: `${directory}/prototype/drive-lab` });
     cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
   }
-  list.push({ label: "current checkout", short: "after", root: drivelab });
+  list.push({ label: "current checkout", short: candidate ? "before" : "after", root: drivelab });
+  if (candidate) list.push({ label: `candidate ${candidate}`, short: "after", root: drivelab, candidate });
   return { list, cleanup: () => cleanups.forEach(fn => fn()) };
 }
 
@@ -67,7 +71,7 @@ async function drive(options, tree, ids) {
   const gps = teslaGps(route, { noise: Number(options["gps-noise"] ?? 0.25) }), seconds = route[route.length - 1][0], cruise = cruiseSegments(route);
   const sources = await loadEngineSources(tree.root), table = [], outputs = new Map();
   for (const id of ids) {
-    const replay = await replayDrive(sources, { profileId: id, gps, seconds });
+    const replay = await replayDrive(sources, { profileId: id, gps, seconds, candidate: tree.candidate });
     table.push({ engine: id, ...driveMetrics(replay, cruise) });
     outputs.set(id, replay.output);
     if (options.wav) writeWav(join(options.out, `${id}-${tree.short}.wav`), replay.output, { gain: 1.4 });
@@ -85,7 +89,7 @@ async function drive(options, tree, ids) {
 async function noise(options, tree, ids) {
   const sources = await loadEngineSources(tree.root), table = [];
   for (const id of ids) {
-    const spec = sources.COMBUSTION_ENGINES[id], profile = sources.ENGINE_PROFILES.find(item => item.id === id);
+    const spec = { ...sources.COMBUSTION_ENGINES[id], ...(tree.candidate ? { refine: combustionCandidate(tree.candidate).refine } : {}) }, profile = sources.ENGINE_PROFILES.find(item => item.id === id);
     const render = (definition, rpm, load) => {
       const engine = new sources.CombustionEngine(RATE, definition), left = new Float32Array(128), right = new Float32Array(128);
       const kept = new Float32Array(Math.round(3 * RATE / 128) * 128);
@@ -109,12 +113,12 @@ async function noise(options, tree, ids) {
 
 const options = parse(process.argv.slice(2));
 if (!["drive", "noise"].includes(options.mode)) {
-  console.error("Usage: qa-engine-acoustics.mjs drive|noise [--engines a,b] [--baseline <ref>] [--route <json>] [--gps-noise <km/h>] [--wav] [--excerpt a-b,c-d] [--trace a-b] [--out <dir>] [--sources]");
+  console.error("Usage: qa-engine-acoustics.mjs drive|noise [--engines a,b] [--baseline <ref>] [--candidate <id>] [--route <json>] [--gps-noise <km/h>] [--wav] [--excerpt a-b,c-d] [--trace a-b] [--out <dir>] [--sources]");
   process.exit(2);
 }
 options.out ??= join(drivelab, "output/engine-acoustics");
 if (options.wav || options.excerpt) mkdirSync(options.out, { recursive: true });
-const { list, cleanup } = trees(options.baseline);
+const { list, cleanup } = trees(options.baseline, options.candidate);
 try {
   const ids = options.engines ? options.engines.split(",") : Object.keys((await loadEngineSources(drivelab)).COMBUSTION_ENGINES);
   const outputs = [];

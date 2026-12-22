@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createEngineMotion } from "./motion.js";
 import { useEngine } from "./use-engine.js";
 import { ENGINE_CATALOGUE, ENGINE_SAMPLE_VOICES, ENGINE_COMBUSTION_VOICES, isEngineProfile, isCombustionVoice } from "./catalogue.js";
-import { comparisonProfile, comparisonSpeed, COMPARISON_SECONDS, comparisonCalibrations,
+import { comparisonProfile, comparisonSpeed, COMPARISON_SECONDS, comparisonCalibrations, comparisonPairs, PUBLISHED_PAIR,
   COMPARISON_STORAGE_KEY, readComparisonNotes, makeComparisonNote } from "./lab-comparison.js";
 import "./lab.css";
 
@@ -63,7 +63,7 @@ function Readout({ snapshot, speed, playing }) {
 }
 
 /** Protected tuning surface. Manual selection is deliberately absent from the public mode. */
-function EngineBench({ audioRef, prepareAudio, profile, calibration, autoReplay, onProgress, choose, verdict, transport }) {
+function EngineBench({ audioRef, prepareAudio, profile, pair, calibration, autoReplay, onProgress, choose, verdict, transport }) {
   const [active, setActive] = useState(autoReplay);
   const [routeMode, setRouteMode] = useState(autoReplay);
   const [speed, setSpeed] = useState(0);
@@ -75,7 +75,7 @@ function EngineBench({ audioRef, prepareAudio, profile, calibration, autoReplay,
   const evidence = useRef({ speed, input }); evidence.current = { speed, input };
   const events = useRef([]);
   const routeStart = useRef(null), lastRouteTick = useRef(null);
-  const resolveProfile = useCallback(id => comparisonProfile(id, calibration), [calibration]);
+  const resolveProfile = useCallback(id => comparisonProfile(id, calibration, pair), [calibration, pair]);
   const onEvent = useCallback((type, detail) => { events.current = [...events.current.slice(-99), { type, ...detail }]; }, []);
   const geaps = useEngine({ active, muted: false, profileId: profile, audioRef, motion: motion.current, onEvent, allowManual: true, resolveProfile });
   const current = useRef(null); current.current = { active, snapshot: geaps.snapshot };
@@ -120,7 +120,11 @@ function EngineBench({ audioRef, prepareAudio, profile, calibration, autoReplay,
     <aside className="elab-column elab-choose" aria-label="Choose an engine">{choose}</aside>
     <section className="elab-column elab-listen" aria-label="Listen and compare">
       <h2>Listen &amp; compare</h2>
-      <p className="elab-lede">{transport.candidate ? "A is the published Rosso. B is your selected engine." : "A is the earlier Refined voicing. B is the published Full body."}</p>
+      {transport.pairs.length ? <div className="elab-pairs" role="group" aria-label="What to compare">
+        {transport.pairs.map(item => <button key={item.id} type="button" className={item.id === pair ? "is-selected" : ""}
+          aria-pressed={item.id === pair} disabled={transport.busy} onClick={() => transport.choosePair(item.id)}>{item.label}</button>)}
+      </div> : null}
+      <p className="elab-lede">{transport.refinement ? `A is this engine as published. B: ${transport.refinement.summary}` : transport.candidate ? "A is the published Rosso. B is your selected engine." : "A is the earlier Refined voicing. B is the published Full body."}</p>
       <div className="elab-transport">{["A", "B"].map(key => {
         const on = playing && calibration === key;
         return <button key={key} type="button" className={on ? "is-playing" : ""} disabled={transport.busy} aria-pressed={on}
@@ -131,6 +135,7 @@ function EngineBench({ audioRef, prepareAudio, profile, calibration, autoReplay,
         </button>;
       })}</div>
       <p className="elab-meta">Original levels · No loudness matching · Listened A {transport.listened.A}s · B {transport.listened.B}s</p>
+      {transport.refinement ? <ul className="elab-hints" aria-label="What to listen for">{transport.refinement.listen.map(hint => <li key={hint}>{hint}</li>)}</ul> : null}
       <RouteCard elapsed={routeMode ? elapsed : 0} playing={playing} />
       <button type="button" className="elab-stop" disabled={!active} onClick={() => { setActive(false); setNotice("Take stopped. Play A or B to restart."); }}>
         <span aria-hidden="true">■</span> STOP AUDIO</button>
@@ -159,6 +164,7 @@ function EngineBench({ audioRef, prepareAudio, profile, calibration, autoReplay,
 /** Selected A/B listening direction; one engine runtime and one shared context. */
 export function EngineLab({ audioRef, prepareAudio }) {
   const [profile, setProfile] = useState("mono"), [calibration, setCalibration] = useState("B");
+  const [pair, setPair] = useState(PUBLISHED_PAIR);
   const [serial, setSerial] = useState(0), [replay, setReplay] = useState(false);
   const [listened, setListened] = useState({ A: 0, B: 0 });
   const [preference, setPreference] = useState(""), [note, setNote] = useState("");
@@ -167,14 +173,18 @@ export function EngineLab({ audioRef, prepareAudio }) {
   const [notes, setNotes] = useState(() => { try { return readComparisonNotes(window.localStorage); } catch { return []; } });
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; audioRef.current?.setMuted(true); audioRef.current?.setSourceMode("flux"); }; }, [audioRef]);
   const onProgress = useCallback((key, seconds) => setListened(current => current[key] === seconds ? current : { ...current, [key]: seconds }), []);
-  const chooseProfile = id => {
-    if (!isEngineProfile(id) || id === profile) return;
+  const openPair = (id, nextPair) => {
     if (pending.current) return;
-    drafts.current[profile] = { note, preference, listened };
-    const draft = drafts.current[id];
-    setProfile(id); setReplay(false); setSerial(value => value + 1);
+    drafts.current[`${profile}/${pair}`] = { note, preference, listened };
+    const draft = drafts.current[`${id}/${nextPair}`];
+    setProfile(id); setPair(nextPair); setReplay(false); setSerial(value => value + 1);
     setListened(draft?.listened ?? { A: 0, B: 0 }); setPreference(draft?.preference ?? ""); setNote(draft?.note ?? "");
   };
+  // The chosen comparison follows from one combustion voice to the next.
+  const chooseProfile = id => {
+    if (isEngineProfile(id) && id !== profile) openPair(id, isCombustionVoice(id) ? pair : PUBLISHED_PAIR);
+  };
+  const choosePair = nextPair => { if (nextPair !== pair) openPair(profile, nextPair); };
   const play = async key => {
     if (pending.current) return;
     pending.current = true; setBusy(true);
@@ -188,7 +198,7 @@ export function EngineLab({ audioRef, prepareAudio }) {
   };
   const save = () => {
     try {
-      const entry = makeComparisonNote({ profile, preference, note, listened,
+      const entry = makeComparisonNote({ profile, pair, preference, note, listened,
         build: typeof __APP_BUILD__ === "undefined" ? "local" : __APP_BUILD__, sampleRate: audioRef.current?.context?.sampleRate ?? null });
       const next = [...notes, entry].slice(-60);
       window.localStorage.setItem(COMPARISON_STORAGE_KEY, JSON.stringify(next));
@@ -200,7 +210,8 @@ export function EngineLab({ audioRef, prepareAudio }) {
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = "engine-listening-notes.json"; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const labels = comparisonCalibrations(profile), selected = describe(profile);
+  const pairs = comparisonPairs(profile), refinement = pair === PUBLISHED_PAIR ? null : pairs.find(item => item.id === pair) ?? null;
+  const labels = comparisonCalibrations(profile, pair), selected = describe(profile);
   const engineRow = item => <li key={item.id}><button type="button" className={item.id === profile ? "is-selected" : ""} aria-pressed={item.id === profile}
     disabled={busy} onClick={() => chooseProfile(item.id)}><span><strong>{item.label}</strong><small>{item.description}</small></span>
     {item.id === profile ? <b className="elab-badge" aria-label="Plays as B">B</b> : <i aria-hidden="true">›</i>}</button></li>;
@@ -218,7 +229,7 @@ export function EngineLab({ audioRef, prepareAudio }) {
   </>;
   const verdict = <>
     <h2>Your verdict</h2>
-    <p className="elab-lede">{isCombustionVoice(profile) ? `Rosso vs ${selected?.label}` : `${selected?.label}: Refined vs Full body`}</p>
+    <p className="elab-lede">{refinement ? `${selected?.label}: Published vs ${refinement.label}` : isCombustionVoice(profile) ? `Rosso vs ${selected?.label}` : `${selected?.label}: Refined vs Full body`}</p>
     <h3 className="elab-choice-title" id="elab-choice-title">Which sounds better?</h3>
     <div className="elab-choice" role="group" aria-labelledby="elab-choice-title">
       {[["A", "A"], ["B", "B"], ["tie", "No preference"]].map(([value, label]) => <button key={value} type="button" aria-pressed={preference === value}
@@ -234,7 +245,7 @@ export function EngineLab({ audioRef, prepareAudio }) {
       <button type="button" onClick={download} disabled={!notes.length}>EXPORT NOTES</button></div>
     <p className="elab-meta">Saved only on this device, up to 60. Export to share; nothing is sent automatically.</p>
     {notes.length ? <ol className="elab-history engine-listening-notes">{notes.slice(-4).reverse().map((entry, index) => <li key={`${entry.id}-${index}`}>
-      <strong>{describe(entry.profile)?.label ?? entry.profile} · {entry.preference === "tie" ? "No preference" : `Preferred ${entry.preference}`}</strong>
+      <strong>{describe(entry.profile)?.label ?? entry.profile} · {entry.preference === "tie" ? "No preference" : `Preferred ${entry.preference} · ${entry.calibrations?.[entry.preference] ?? ""}`}</strong>
       <span>{entry.note || "No written note"}</span></li>)}</ol> : null}
   </>;
   return <section className="elab">
@@ -243,7 +254,7 @@ export function EngineLab({ audioRef, prepareAudio }) {
       <div><h1>Engine LAB</h1><p>Compare engine voices on the same 68-second route.</p></div>
       <span className="elab-build">Build {typeof __APP_BUILD__ === "undefined" ? "local" : __APP_BUILD__}</span>
     </header>
-    <EngineBench key={`${profile}-${serial}`} {...{ audioRef, prepareAudio, profile, calibration, onProgress, choose, verdict }}
-      autoReplay={replay} transport={{ play, busy, labels, listened, candidate: isCombustionVoice(profile) }} />
+    <EngineBench key={`${profile}-${pair}-${serial}`} {...{ audioRef, prepareAudio, profile, pair, calibration, onProgress, choose, verdict }}
+      autoReplay={replay} transport={{ play, busy, labels, listened, candidate: isCombustionVoice(profile), pairs, refinement, choosePair }} />
   </section>;
 }

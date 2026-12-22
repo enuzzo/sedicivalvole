@@ -50,7 +50,7 @@ export async function loadEngineSources(root) {
   if (sourceCache.has(root)) return sourceCache.get(root);
   const bundled = await build({
     stdin: { contents: ['export { createGeapsRuntime } from "./src/engine/runtime.js";', 'export { createEngineMotion } from "./src/engine/motion.js";',
-      'export { ENGINE_PROFILES } from "./src/engine/profiles.js";', 'export { boostDemand } from "./src/engine/powertrain.js";'].join("\n"), resolveDir: root },
+      'export * from "./src/engine/profiles.js";', 'export { boostDemand } from "./src/engine/powertrain.js";'].join("\n"), resolveDir: root },
     bundle: true, format: "cjs", platform: "node", write: false, logLevel: "silent",
     nodePaths: [new URL("../../node_modules", import.meta.url).pathname],
     plugins: [{ name: "audio-worklet-url", setup(plugin) {
@@ -71,7 +71,7 @@ export async function loadEngineSources(root) {
  * Replays one drive. `gps` is a list of { t, speed } callbacks. Returns 50 ms
  * trace rows, runtime events and the mono output after the compressor model.
  */
-export async function replayDrive(sources, { profileId, gps, seconds }) {
+export async function replayDrive(sources, { profileId, gps, seconds, candidate = null }) {
   let time = 0, serial = 0;
   const timers = new Map();
   const surface = () => { const listeners = new Map(); return {
@@ -101,13 +101,14 @@ export async function replayDrive(sources, { profileId, gps, seconds }) {
   const motion = sandbox.module.exports.createEngineMotion();
   const events = [];
   const runtime = sandbox.module.exports.createGeapsRuntime({ context, destination: {}, motion, now: () => time,
+    ...(candidate ? { allowManual: true, resolveProfile: id => sandbox.module.exports.combustionCandidateProfile(id, candidate) } : {}),
     onEvent: (type, detail) => events.push({ t: context.currentTime, type, ...detail }) });
   await runtime.load(profileId);
   if (!voice) throw new Error(`${profileId} did not load a combustion voice`);
   runtime.setEnabled(true);
   const [limiter] = compressors, master = gains[0], voiceGain = voice.target;
   const compressor = createCompressorModel(Object.fromEntries(["threshold", "knee", "ratio", "attack", "release"].map(key => [key, limiter[key].value])));
-  const engine = new sources.CombustionEngine(RATE, sources.COMBUSTION_ENGINES[voice.options.processorOptions.engine]);
+  const engine = new sources.CombustionEngine(RATE, { ...sources.COMBUSTION_ENGINES[voice.options.processorOptions.engine], ...voice.options.processorOptions.overrides });
   const left = new Float32Array(BLOCK), right = new Float32Array(BLOCK), params = voice.parameters;
   const output = new Float32Array(Math.ceil(seconds * RATE));
   const rows = [];
