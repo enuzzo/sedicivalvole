@@ -1264,3 +1264,5 @@ No dated releases exist yet.
 - 2026-12-23 00:45 `[verification]`: Final checks for the December 22 work, on Linux. Not published.
   - **Verification.** 1,202 of 1,203 tests pass; the remaining one needs the private `_references/` library. Build passes, Sites 9/9, text fit 14/14 on the built client. Four-minute session with repeated braking: heap level after warm-up (8.18 to 8.48 MB on the build), listeners constant, no long task.
   - **Still open.** `scripts/qa-engine-lab.mjs` still looks for the headings from before the November 6 LAB redesign and cannot run; `qa:visual` needs the Mac.
+
+- 2026-12-23 01:00 `[handoff]`: The work continues on the owner's Mac: [handoff](docs/HANDOFF-MAC-2026-12-22.md) with sync, listening, image, publication and approval steps. Documentation only.

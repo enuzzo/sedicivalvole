@@ -2,7 +2,8 @@
 
 > **Historical record.** Kept for its decisions and evidence, not as a queue.
 > For what exists, what is live and what is open, read
-> [the current state](CURRENT-STATE.md).
+> [the current state](CURRENT-STATE.md). The open handoff is
+> [Mac, December 22](HANDOFF-MAC-2026-12-22.md).
 
 ## Pre-release maintenance published — October 4
 
