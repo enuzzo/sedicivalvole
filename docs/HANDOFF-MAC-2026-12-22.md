@@ -19,7 +19,16 @@ the documents it links.
 
 ## 1. Sync first
 
-Look before switching. The Mac may hold work that never reached GitHub.
+The owner has a home Mac and an office Mac, and starts from the office one. Only
+Git carries work between them, so three things may be missing there:
+
+| Missing | What to do |
+| --- | --- |
+| The checkout `~/Documents/Mitnick/sedicivalvole` | Clone it there from GitHub. Never work in an old Dropbox copy |
+| `_references/` (not in Git) | Go on. The JUNCTION audit then fails as in the cloud; run the rest with `npm run build && node --test tests/*.test.mjs`. JUNCTION and NIGHTSHIFT still play, but their banks cannot be rebuilt |
+| `.env` (not in Git) | Publishing stops at `--verify-only`. Tell the owner; do not look for it elsewhere or ask for credentials in chat. Publish from the home Mac |
+
+Look before switching. This Mac may hold work that never reached GitHub.
 
 ```bash
 git status --short --branch
@@ -43,10 +52,10 @@ cd prototype/drive-lab && npm ci
 
 | Check | State in the cloud | On the Mac |
 | --- | --- | --- |
-| `npm test` | 1,202 of 1,203. `the selection audit exposes the current one-choice JUNCTION collapse` needs `_references/`, and `npm test` stops there | Should pass in full; if not, it is a real failure |
+| `npm test` | 1,202 of 1,203. `the selection audit exposes the current one-choice JUNCTION collapse` needs `_references/`, and `npm test` stops there | With `_references/` it should pass in full; any other failure is real |
 | `npm run qa:visual` | 12 of 16 differ, by the same shares on the old source (fonts) | Run it. Aperture, Meridian, PRTCL and UNDERWATER changed on purpose: review each image before updating a baseline |
 | `npm run qa:text-fit` | 14 of 14 | Repeat only after interface changes |
-| `scripts/qa-engine-lab.mjs` | Cannot run: it looks for headings from before the November 6 LAB redesign | Repair it, keeping the checks it makes |
+| `scripts/qa-engine-lab.mjs` | Rewritten on December 22 and passing, with the Rasp pair ([how to run it](ENGINE-LISTENING-LAB-2026-09-08.md#repeating-the-browser-check)) | Repeat after LAB changes |
 
 Build with `SEDICIVALVOLE_NO_LOCAL_ENV=1`.
 
@@ -131,7 +140,8 @@ If a wider range wins, update Music craft 3 and the tempo tests in the same chan
 
 ### What to bring from Inaudita
 
-Its method, not its files; that repository is private and stays read-only.
+Its method, not its files; that repository is private and stays read-only. If it is
+not on this Mac, clone it beside this one, never inside.
 
 - One clock and one chord loop for every part, so nothing can clash.
 - A palette per mood: its own chords, tempo, instruments and groove, instead of

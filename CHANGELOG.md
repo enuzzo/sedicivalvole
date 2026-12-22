@@ -1261,9 +1261,14 @@ No dated releases exist yet.
 
 - 2026-12-23 00:25 `[67d8f68]`: README, modes and current state say what exists today; the old plan, roadmap and handoff carry a historical notice; two visual-direction briefs with image prompts wait for Codex.
 
+- 2026-12-23 00:32 `[e06c978]`: Rewrote the Engine LAB browser check (`scripts/qa-engine-lab.mjs`) for the November 6 Listening Console; it still waited for the September layout and could not start. No LAB or product change, no deployment.
+  - **Coverage.** Mono A/B takes, verdict, export, reload, drafts, full storage and hidden cancellation. One AudioContext and one live voice are now also checked as peaks, with silence after every stop. A candidate pair is covered when `lab-comparison.js` exports `comparisonPairs`; this source has none yet.
+  - **Correction.** Mono A and B both hold second gear at 30 km/h. The third-versus-second difference recorded in September belonged to the 08:34 calibration, no longer in the LAB.
+  - **Verification.** Local Vite with 18-second and full 68-second takes, and the compiled LAB fixture with 18-second takes, all pass.
+
 - 2026-12-23 00:45 `[verification]`: Final checks for the December 22 work, on Linux. Not published.
   - **Verification.** 1,202 of 1,203 tests pass; the remaining one needs the private `_references/` library. Build passes, Sites 9/9, text fit 14/14 on the built client. Four-minute session with repeated braking: heap level after warm-up (8.18 to 8.48 MB on the build), listeners constant, no long task.
-  - **Still open.** `scripts/qa-engine-lab.mjs` still looks for the headings from before the November 6 LAB redesign and cannot run; `qa:visual` needs the Mac.
+  - **Still open.** `qa:visual` needs the Mac.
 
 - 2026-12-23 01:00 `[handoff]`: The work continues on the owner's Mac: [handoff](docs/HANDOFF-MAC-2026-12-22.md) with sync, listening, image, publication and approval steps. Documentation only.
 

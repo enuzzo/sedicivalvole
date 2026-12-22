@@ -77,16 +77,47 @@ and [direct A/B calibration identity](qa/2026-09-08-engine-ab/calibration-identi
 
 ## Repeating the browser check
 
-Run `scripts/qa-engine-lab.mjs` through the existing native-toolchain wrapper.
-Set `PLAYWRIGHT_MODULE` and `CHROME_EXECUTABLE` to the available local browser
-runtime. Default `QA_URL` is `http://127.0.0.1:5173/lab.html`. For compiled QA,
-serve the final `dist/client` locally, use `QA_URL=http://127.0.0.1:5184/lab/`
-and set `QA_INLINE` to the absolute built `dist/client/lab/index.php` path.
-This extracts only the authenticated app branch and substitutes harmless local
-bootstrap values; it does not exercise or bypass canonical owner authentication.
-The script refuses a non-loopback URL. `QA_SHORT=1` exercises 18-second partial
-takes after a full route run has already passed. `QA_OUTPUT` selects evidence
-location. All diagnostic/report and existing LAB send endpoints are intercepted.
+`scripts/qa-engine-lab.mjs` drives the current Listening Console (November 6
+layout) in a local browser. From `prototype/drive-lab`, start a server without
+local credentials, then run the check:
+
+```bash
+SEDICIVALVOLE_NO_LOCAL_ENV=1 npx vite --host 127.0.0.1 --port 5173 --strictPort
+```
+
+```bash
+QA_SHORT=1 node scripts/qa-engine-lab.mjs
+```
+
+On macOS both can run through the native-toolchain wrapper
+(`node scripts/native-toolchain.mjs -- …`); other hosts run them directly. Set
+`PLAYWRIGHT_MODULE` and `CHROME_EXECUTABLE` to the available local browser
+runtime. `QA_OUTPUT` selects the evidence folder (default
+`/tmp/sedicivalvole-engine-ab-qa`).
+
+- **Length.** The default plays both full 68-second takes. `QA_SHORT=1` stops
+  each take at 18 seconds, for use once a full route run has passed.
+- **Takes.** Mono A and B, with labels read from `lab-comparison.js`; both hold
+  second gear at 30 km/h, because the calibrations now share one shift schedule.
+  If the source exports `comparisonPairs`, the first candidate pair of the first
+  combustion voice is played and saved too, and A and B must be the same engine
+  with different settings. Otherwise the log and evidence say that no pair exists.
+- **One voice.** One AudioContext for the page, at most one live Engine worklet
+  at any moment, exactly the sample loops of the loaded bank, and none of them
+  after a stop, a completed route or a hidden page.
+- **Verdict.** SAVE VERDICT, the exported JSON, reload, per-engine drafts and a
+  simulated full storage.
+- **Safety.** The script refuses a non-loopback URL and uses no credentials. The
+  diagnostic, report and LAB send endpoints are intercepted, and any attempt to
+  reach them fails the check.
+
+For compiled QA, run `npm run build`, serve `dist/client`
+(`npx vite preview --host 127.0.0.1 --port 5184`), use
+`QA_URL=http://127.0.0.1:5184/lab/` and set `QA_INLINE` to the absolute built
+`dist/client/lab/index.php` path. This extracts only the authenticated app branch
+and substitutes harmless local bootstrap values; it does not exercise or bypass
+canonical owner authentication. It also checks that each processor used is the
+packaged one.
 
 
 ## Worklet cache identity
