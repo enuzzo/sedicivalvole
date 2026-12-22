@@ -212,8 +212,8 @@ Codex CLI Image Gen directions were presented, and the owner selected A,
   own labels at LAB sizes.
 - The layout has three columns from 1,180 px, two below that and one below
   860 px; at the Tesla 773 × 601 view nothing is clipped.
-- `scripts/qa-engine-lab.mjs` predates this redesign (and still selects the
-  retired Otto) and is historical until it is rewritten.
+- `scripts/qa-engine-lab.mjs` checks this layout since December 22
+  ([how to run it](ENGINE-LISTENING-LAB-2026-09-08.md#repeating-the-browser-check)).
 
 ## Measured evidence (not listening acceptance)
 
