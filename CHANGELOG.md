@@ -1236,3 +1236,8 @@ No dated releases exist yet.
   - **Result.** Default route: no fuel cut at steady cruise (was 0–2). With ±0.5 km/h GPS over 110 s of cruise: 0–1 (was 8–12). A few >3 dB load wobbles remain with noisy GPS.
   - **Verification.** Tests 1,187; credits 189; package identity 841. 47 files / 6,859,835 bytes uploaded; bare and cache-busted roots serve the build, and main JS/CSS and the combustion worklet match local SHA-256. Live V12 loads as a procedural engine with no console error, diagnostic sending paused in the checking browser. Postflight wrote nothing. Rollback tag `pre-combustion-v8-20261107` → `91f0ca8`.
   - **Still open.** Car listening of v8, and how noisy the Tesla's speed really is.
+
+- 2026-12-23 00:32 `[e06c978]`: Rewrote the Engine LAB browser check (`scripts/qa-engine-lab.mjs`) for the November 6 Listening Console; it still waited for the September layout and could not start. No LAB or product change, no deployment.
+  - **Coverage.** Mono A/B takes, verdict, export, reload, drafts, full storage and hidden cancellation. One AudioContext and one live voice are now also checked as peaks, with silence after every stop. A candidate pair is covered when `lab-comparison.js` exports `comparisonPairs`; this source has none yet.
+  - **Correction.** Mono A and B both hold second gear at 30 km/h. The third-versus-second difference recorded in September belonged to the 08:34 calibration, no longer in the LAB.
+  - **Verification.** Local Vite with 18-second and full 68-second takes, and the compiled LAB fixture with 18-second takes, all pass.
