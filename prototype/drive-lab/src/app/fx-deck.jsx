@@ -5,9 +5,12 @@ import { LedRow } from "../ui/night-instrument.jsx";
 const clampDepth = (value) => Math.min(1, Math.max(0, Math.round(value * 100) / 100));
 
 /**
- * One performance pad. A tap plays the authored hit (or stops the effect); a
- * vertical drag sets depth, drawn as a column of light rising in the pad. The
- * pad is an ARIA slider, so keyboard and assistive control stay complete.
+ * One performance pad. Touching a resting pad plays the authored hit at once, as
+ * a drum pad does: waiting for the finger to lift cost a whole tap, about a tenth
+ * of a second. A second tap stops it on release, because that touch may be the
+ * start of a drag. A vertical drag sets depth, drawn as a column of light rising
+ * in the pad. The pad is an ARIA slider, so keyboard and assistive control stay
+ * complete.
  */
 function PerformancePad({ effect, amount, onChange }) {
   const padRef = useRef(null);
@@ -20,7 +23,9 @@ function PerformancePad({ effect, amount, onChange }) {
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
     padRef.current?.releasePointerCapture?.(event.pointerId);
-    if (!drag.moved && event.type === "pointerup") toggle();
+    if (event.type === "pointercancel") {
+      if (drag.played) onChange(effect.id, 0);
+    } else if (!drag.moved && !drag.played) toggle();
   };
   return (
     <div
@@ -38,7 +43,9 @@ function PerformancePad({ effect, amount, onChange }) {
       onPointerDown={(event) => {
         event.stopPropagation();
         if (event.pointerType === "mouse" && event.button !== 0) return;
-        dragRef.current = { pointerId: event.pointerId, y: event.clientY, start: amount, moved: false };
+        const played = !active;
+        dragRef.current = { pointerId: event.pointerId, y: event.clientY, start: played ? effect.performanceAmount : amount, moved: false, played };
+        if (played) onChange(effect.id, effect.performanceAmount);
         padRef.current?.setPointerCapture?.(event.pointerId);
       }}
       onPointerMove={(event) => {

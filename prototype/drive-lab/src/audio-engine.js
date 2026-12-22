@@ -25,6 +25,8 @@ import { nextVehicleRate, VEHICLE_RATE_STALE_MS } from "./vehicle-rate.js";
 import { withReadinessTimeout } from "./promise-timeout.js";
 import processorUrl from "./score/worklet/score-processor.js?audio-worklet";
 import { createManualEffectsGraph } from "./manual-effects-graph.js";
+import { createSpeedTracker } from "./engine/speed-tracker.js";
+import { underwaterAudibleDepth } from "./underwater-model.js";
 
 /**
  * Brake detection.
@@ -44,8 +46,8 @@ const MINIMUM_BRAKING_MPS2 = -0.6;
 const MINIMUM_BRAKING_SPEED_KMH = 3;
 const BRAKE_ENGAGE_AT = 0.4;
 const BRAKE_RELEASE_AT = 0.15;
-const BRAKE_ATTACK_SECONDS = 0.22;
-const BRAKE_RELEASE_SECONDS = 0.55;
+const BRAKE_ATTACK_SECONDS = 0.1;
+const BRAKE_RELEASE_SECONDS = 0.4;
 
 /**
  * The brake runs on its own clock rather than on speed updates.
@@ -59,11 +61,14 @@ const BRAKE_TICK_MS = 40;
 
 /** Deceleration is only meaningful for a moment; a stale reading must expire. */
 const RATE_STALE_MS = VEHICLE_RATE_STALE_MS;
+/** A provider that updates once a second is not stale between two updates. */
+const MEASURED_RATE_MAX_STALE_MS = 1800;
 export const AUDIO_WORKLET_READY_TIMEOUT_MS = 8000;
 
 export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
   audioContext = null,
   deferScoreWorklets = false,
+  onMacro = null,
 } = {}) {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   if (!audioContext && !AudioContext) return null;
@@ -121,6 +126,18 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
   const roadResponse = createRoadResponse();
   let phoneResponseActive = false;
   let lastSpeedAt = 0;
+  // Measured speed, when the caller has it. The displayed speed is smoothed with
+  // a deadband, so its derivative reads a brake late. The Engine's tracker reads
+  // the measurements themselves and bounds whole-km/h rounding.
+  const measuredSpeed = createSpeedTracker();
+  let measuredAt = 0;
+  let measuredKmh = null;
+  let measuredChangedAt = 0;
+  let measuredTrendMps2 = 0;
+  let measuredRateMps2 = 0;
+  let recentMeasurements = [];
+  let sentBrake = null;
+  let reportedMacro = 0;
   let brakeTimer = null;
   let reportedEffect = null;
 
@@ -161,7 +178,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       scoreError = error;
     });
     junction.setSpeed(speed, arrangementDrive, 0);
-    junction.setBrake(vehicleEffectsEnabled ? brakeAmount : 0);
+    junction.setBrake(underwaterAudibleDepth(sentBrake ?? 0));
     return junction;
   }
 
@@ -178,7 +195,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       scoreError = error;
     });
     nightshift.setSpeed(speed, arrangementDrive, 0);
-    nightshift.setBrake(vehicleEffectsEnabled ? brakeAmount : 0);
+    nightshift.setBrake(sentBrake ?? 0);
     return nightshift;
   }
 
@@ -337,7 +354,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       node.connect(fractureGain);
       post("MUTE", { muted: muted || sourceMode === "engine" });
       post("SPEED", { speed });
-      post("BRAKE", { brake: vehicleEffectsEnabled ? brakeAmount : 0 });
+      post("BRAKE", { brake: underwaterAudibleDepth(sentBrake ?? 0) });
       fractureReadyState = "ready";
       return true;
     })().catch((error) => {
@@ -383,13 +400,44 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
     reportActiveEffect();
   }
 
+  const measuredStaleMs = () => Math.min(MEASURED_RATE_MAX_STALE_MS,
+    Math.max(RATE_STALE_MS, 1.6 * (measuredSpeed.intervalMs ?? 0)));
+  /** Current deceleration evidence, or null once the last sample is too old. */
+  function freshRate(at) {
+    if (measuredAt > 0) {
+      if (at - measuredAt > measuredStaleMs()) return null;
+      const rate = measuredRateMps2;
+      // A whole-km/h reading that has stopped falling bounds the deceleration
+      // that can still be hiding in it, so the pedal's release is heard at once
+      // instead of waiting for the trend to decay.
+      const heldMs = at - measuredChangedAt;
+      if (heldMs <= 1.5 * (measuredSpeed.intervalMs ?? RATE_STALE_MS)) return rate;
+      return Math.max(rate, -1500 / 3.6 / heldMs);
+    }
+    return at - lastSpeedAt > RATE_STALE_MS ? null : gpsRateMps2;
+  }
+
+  /** Sends the braking amount to every score, and to Soundtrack, once per change. */
+  function sendBrake() {
+    const audible = sourceMode === "flux" && vehicleEffectsEnabled ? brakeAmount : 0;
+    if (audible === sentBrake) return;
+    sentBrake = audible;
+    // FRACTURE and JUNCTION sweep their own filters from the amount directly.
+    // Without the shared perceptual depth they were still at 4-6 kHz when the
+    // badge said UNDERWATER; NIGHTSHIFT and Soundtrack apply it themselves.
+    const depth = underwaterAudibleDepth(audible);
+    post("BRAKE", { brake: depth });
+    junction?.setBrake(depth);
+    nightshift?.setBrake(audible);
+  }
+
   /** True only while the vehicle is decelerating harder than an ordinary lift-off. */
   function isBraking() {
     if (manualBrakeHeld) return true;
     if (speed <= MINIMUM_BRAKING_SPEED_KMH) return false;
     // A deceleration reading older than the stale window describes a moment that
     // has passed, and must not hold the effect open.
-    if (!phoneResponseActive && performance.now() - lastSpeedAt > RATE_STALE_MS) return false;
+    if (!phoneResponseActive && freshRate(performance.now()) == null) return false;
     // The regenerative curve is the baseline an ordinary lift-off produces. Only
     // deceleration clearly steeper than that counts as braking.
     const regenMps2 = -model3AwdLiftOffDecelerationMps2(speed, 1);
@@ -401,7 +449,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
     const at = performance.now();
     const phone = getPhoneMotion();
     phoneResponseActive = Boolean(usableRoadSample(phone));
-    const next = roadResponse.resolve(phone, at - lastSpeedAt > RATE_STALE_MS ? 0 : gpsRateMps2, at);
+    const next = roadResponse.resolve(phone, freshRate(at) ?? 0, at);
     if (smoothedRateMps2 !== next.accelerationMps2) {
       smoothedRateMps2 = next.accelerationMps2;
       publishArrangement(arrangement);
@@ -411,11 +459,13 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
     const constant = target > brakeAmount ? BRAKE_ATTACK_SECONDS : BRAKE_RELEASE_SECONDS;
     brakeAmount += (target - brakeAmount) * Math.min(1, seconds / constant);
     if (brakeAmount < 0.001) brakeAmount = 0;
+    if (brakeAmount > 0.999) brakeAmount = 1;
     reviewEffectBadges();
-    const audibleBrake = sourceMode === "flux" && vehicleEffectsEnabled ? brakeAmount : 0;
-    post("BRAKE", { brake: audibleBrake });
-    junction?.setBrake(audibleBrake);
-    nightshift?.setBrake(audibleBrake);
+    sendBrake();
+    if (brakeAmount !== reportedMacro) {
+      reportedMacro = brakeAmount;
+      onMacro?.(macroSnapshot(at));
+    }
   }
 
   brakeTimer = window.setInterval(tickBrake, BRAKE_TICK_MS);
@@ -447,8 +497,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
         scoreSwitchRevision++;
         brakeAmount = 0; brakeReported = false;
         reportActiveEffect();
-        post("BRAKE", { brake: 0 });
-        junction?.setBrake(0); nightshift?.setBrake(0);
+        sendBrake();
         void junction?.setActive(false).catch(() => {});
         void nightshift?.setActive(false).catch(() => {});
       }
@@ -472,10 +521,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
     /** Gates the sole vehicle-reactive effect: braking UNDERWATER. */
     setVehicleEffectsEnabled(nextEnabled) {
       vehicleEffectsEnabled = nextEnabled === true;
-      const audibleBrake = sourceMode === "flux" && vehicleEffectsEnabled ? brakeAmount : 0;
-      post("BRAKE", { brake: audibleBrake });
-      junction?.setBrake(audibleBrake);
-      nightshift?.setBrake(audibleBrake);
+      sendBrake();
       return vehicleEffectsEnabled;
     },
 
@@ -599,10 +645,35 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
 
     resetMotionInput() {
       roadResponse.reset(); gpsRateMps2 = 0; smoothedRateMps2 = 0; lastSpeedAt = 0;
+      measuredSpeed.reset(); measuredAt = 0; measuredKmh = null;
+      measuredTrendMps2 = 0; measuredRateMps2 = 0; recentMeasurements = [];
       phoneResponseActive = false; brakeAmount = 0; reviewEffectBadges();
     },
 
     setPhoneMotionProvider(provider) { getPhoneMotion = provider ?? (() => null); roadResponse.reset(); },
+
+    /**
+     * One admitted speed measurement, before display smoothing. While these are
+     * arriving they own the braking evidence; the demo has none and keeps the
+     * derivative of its continuous displayed speed.
+     */
+    observeMeasuredSpeed(speedKmh, atMs = performance.now()) {
+      const reacquired = measuredAt === 0 || atMs - measuredAt > 5000;
+      measuredSpeed.observe(speedKmh, atMs, reacquired);
+      if (reacquired) recentMeasurements = [];
+      // One rounded step can overshoot the trend for a single sample. It counts
+      // only as far as the previous trend, or the readings themselves with a
+      // whole km/h given away to rounding, already prove. Firm braking proves
+      // itself within two samples; an ordinary lift-off never does.
+      const proven = recentMeasurements.reduce((most, past) => Math.max(most,
+        (past.kmh - speedKmh - 1) / 3.6 / ((atMs - past.atMs) / 1000)), 0);
+      const trend = measuredSpeed.accelerationMps2;
+      measuredRateMps2 = Math.max(trend, -Math.max(proven, -measuredTrendMps2));
+      measuredTrendMps2 = trend;
+      recentMeasurements = [...recentMeasurements.filter((past) => atMs - past.atMs < 1200), { kmh: speedKmh, atMs }];
+      measuredAt = atMs;
+      if (speedKmh !== measuredKmh) { measuredKmh = speedKmh; measuredChangedAt = atMs; }
+    },
 
     setSpeed(nextSpeed) {
       const now = performance.now();
@@ -616,8 +687,8 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       gpsRateMps2 = rate.rateMps2;
       const phone = getPhoneMotion();
       phoneResponseActive = Boolean(usableRoadSample(phone));
-      smoothedRateMps2 = roadResponse.resolve(phone, gpsRateMps2, now).accelerationMps2;
       lastSpeedAt = now;
+      smoothedRateMps2 = roadResponse.resolve(phone, freshRate(now) ?? 0, now).accelerationMps2;
       speed = nextSpeed;
       arrangementDrive = speedToArrangementDrive(speed);
       post("SPEED", { speed });

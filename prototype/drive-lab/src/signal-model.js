@@ -153,7 +153,17 @@ export function gpsSpeedTolerance(speedKmh, elapsedSeconds = 1) {
   };
 }
 
-export function smoothGpsSpeed(previousKmh, nextKmh, elapsedSeconds = 1) {
+// A car on dry asphalt brakes at up to about 9.5 m/s2 with ABS working.
+const PHYSICAL_BRAKING_MPS2 = 9.5;
+
+/**
+ * `previousRawKmh`, the measurement before this one, separates a spike from real
+ * braking. The envelope alone compared each sample with the smoothed value: once
+ * hard braking made that value lag, every later sample looked implausible too,
+ * was followed at 18 %, and the display trailed the car by 25-45 km/h. A step
+ * that is physically possible from the last measurement is now simply followed.
+ */
+export function smoothGpsSpeed(previousKmh, nextKmh, elapsedSeconds = 1, previousRawKmh = null) {
   const previous = clamp(Math.max(0, previousKmh), 0, 260);
   const next = clamp(Math.max(0, nextKmh), 0, 260);
   const tolerance = gpsSpeedTolerance(previous, elapsedSeconds);
@@ -162,7 +172,17 @@ export function smoothGpsSpeed(previousKmh, nextKmh, elapsedSeconds = 1) {
   if (next === 0 && previous <= tolerance.sensorAllowanceKmh) return 0;
   if (Math.abs(difference) <= tolerance.sensorAllowanceKmh) return previous;
 
-  const boundedDifference = clamp(difference, -tolerance.fallKmh, tolerance.riseKmh);
+  let boundedDifference = clamp(difference, -tolerance.fallKmh, tolerance.riseKmh);
+  if (Number.isFinite(previousRawKmh)) {
+    const step = next - previousRawKmh;
+    const allowed = gpsSpeedTolerance(previousRawKmh, elapsedSeconds);
+    const fallKmh = Math.max(allowed.fallKmh,
+      PHYSICAL_BRAKING_MPS2 * 3.6 * clamp(elapsedSeconds, 0.08, 2) + allowed.sensorAllowanceKmh);
+    // Followed samples never leave the display more than about half a step
+    // behind, so a larger gap is a repeated bad fix, not the car.
+    if (step <= allowed.riseKmh && -step <= fallKmh
+      && difference <= 2 * allowed.riseKmh && -difference <= 2 * fallKmh) boundedDifference = difference;
+  }
   const plausible = difference === boundedDifference;
   const ordinaryMotion = difference >= 0
     ? difference <= tolerance.riseKmh

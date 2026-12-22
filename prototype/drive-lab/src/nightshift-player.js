@@ -378,12 +378,12 @@ export function createNightshiftPlayer(context, destination, onSnapshot, onBankS
     setBrake(nextBrake) {
       brake = Math.min(1, Math.max(0, Number(nextBrake) || 0));
       const parameters = underwaterEffectParameters(brake);
-      toneOne.frequency.setTargetAtTime(parameters.cutoffHz, context.currentTime, 0.08);
-      toneTwo.frequency.setTargetAtTime(parameters.secondCutoffHz, context.currentTime, 0.08);
-      toneOne.Q.setTargetAtTime(parameters.q, context.currentTime, 0.08);
-      toneTwo.Q.setTargetAtTime(parameters.secondQ, context.currentTime, 0.08);
-      pressure.gain.setTargetAtTime(parameters.pressureGainDb, context.currentTime, 0.08);
-      brakeMakeup.gain.setTargetAtTime(parameters.makeupGain, context.currentTime, 0.08);
+      toneOne.frequency.setTargetAtTime(parameters.cutoffHz, context.currentTime, 0.03);
+      toneTwo.frequency.setTargetAtTime(parameters.secondCutoffHz, context.currentTime, 0.03);
+      toneOne.Q.setTargetAtTime(parameters.q, context.currentTime, 0.03);
+      toneTwo.Q.setTargetAtTime(parameters.secondQ, context.currentTime, 0.03);
+      pressure.gain.setTargetAtTime(parameters.pressureGainDb, context.currentTime, 0.03);
+      brakeMakeup.gain.setTargetAtTime(parameters.makeupGain, context.currentTime, 0.03);
     },
     getState: snapshot,
     destroy() {

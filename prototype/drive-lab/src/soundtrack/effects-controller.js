@@ -7,6 +7,7 @@ import {
   applySoundtrackTransitionGains,
   sampleSoundtrackTransition,
 } from "./transition-model.js";
+import { UNDERWATER_OPEN_HZ } from "../underwater-model.js";
 import {
   normalizeSoundtrackManualEffects,
   normalizeSoundtrackVehicleMacros,
@@ -21,6 +22,13 @@ export {
 
 export const SOUNDTRACK_EFFECTS_SCHEMA = "sedicivalvole.soundtrack-effects.v1";
 export const SOUNDTRACK_AUDIO_LATENCY_HINT = "playback";
+/**
+ * Braking and pads arrive at 25 Hz or faster, so this only has to hide the steps
+ * between two updates. It was 80 ms: most of the wait before a brake was heard.
+ */
+const VEHICLE_GLIDE_SECONDS = 0.025;
+/** 0.92, plus the 1.3 dB of automatic make-up the removed second limiter added. */
+const SOUNDTRACK_MASTER_GAIN = 1.07;
 
 const setParam = (param, value, context, seconds = 0.045) => {
   if (!param) return;
@@ -123,33 +131,36 @@ export function createSoundtrackEffectsController({
   const underwaterOne = context.createBiquadFilter();
   const underwaterTwo = context.createBiquadFilter();
   const underwaterPressure = context.createBiquadFilter();
+  const vehicleDry = context.createGain();
   const postVehicle = context.createGain();
+  const vehicleSum = context.createGain();
   const manualGraph = createManualEffectsGraph(context);
   const output = context.createGain();
-  const limiter = context.createDynamicsCompressor();
   const analyser = context.createAnalyser();
   const master = context.createGain();
 
   underwaterOne.type = "lowpass";
   underwaterTwo.type = "lowpass";
   underwaterPressure.type = "lowshelf";
-  limiter.threshold.value = -2.5;
-  limiter.knee.value = 8;
-  limiter.ratio.value = 10;
-  limiter.attack.value = 0.004;
-  limiter.release.value = 0.14;
   analyser.fftSize = 256;
   analyser.smoothingTimeConstant = 0.58;
-  master.gain.value = 0.92;
+  master.gain.value = SOUNDTRACK_MASTER_GAIN;
+  postVehicle.gain.value = 0;
 
+  // At rest the recording takes the dry path untouched. The braking filters used
+  // to stay in line, wide open: a 7 dB loss at 18 kHz for nothing.
+  input.connect(vehicleDry);
+  vehicleDry.connect(vehicleSum);
   input.connect(underwaterOne);
   underwaterOne.connect(underwaterTwo);
   underwaterTwo.connect(underwaterPressure);
   underwaterPressure.connect(postVehicle);
-  postVehicle.connect(manualGraph.input);
+  postVehicle.connect(vehicleSum);
+  vehicleSum.connect(manualGraph.input);
+  // The performance graph already ends in the limiter. A second one here only
+  // added its own 6 ms look-ahead and another round of gain riding.
   manualGraph.output.connect(output);
-  output.connect(limiter);
-  limiter.connect(analyser);
+  output.connect(analyser);
   analyser.connect(master);
   master.connect(context.destination);
 
@@ -161,18 +172,27 @@ export function createSoundtrackEffectsController({
   let destroyed = false;
   let graphError = null;
 
-  const apply = () => {
+  const glideOut = 0.03;
+  let braking = false;
+  const applyVehicle = () => {
     const values = soundtrackEffectParameters({ vehicleMaster, vehicleMacros, manualEffects });
-    setParam(underwaterOne.frequency, values.underwaterCutoffHz, context, 0.08);
-    setParam(underwaterTwo.frequency, values.underwaterSecondCutoffHz, context, 0.08);
-    setParam(underwaterOne.Q, values.underwaterResonance, context);
-    setParam(underwaterTwo.Q, values.underwaterSecondResonance, context);
-    setParam(underwaterPressure.frequency, values.underwaterPressureFrequencyHz, context);
-    setParam(underwaterPressure.gain, values.underwaterPressureGainDb, context);
-    setParam(postVehicle.gain, values.underwaterMakeupGain, context);
-    manualGraph.set(manualEffects);
+    const next = values.underwaterCutoffHz < UNDERWATER_OPEN_HZ;
+    if (next) {
+      const glide = VEHICLE_GLIDE_SECONDS;
+      setParam(underwaterOne.frequency, values.underwaterCutoffHz, context, glide);
+      setParam(underwaterTwo.frequency, values.underwaterSecondCutoffHz, context, glide);
+      setParam(underwaterOne.Q, values.underwaterResonance, context, glide);
+      setParam(underwaterTwo.Q, values.underwaterSecondResonance, context, glide);
+      setParam(underwaterPressure.gain, values.underwaterPressureGainDb, context, glide);
+      setParam(postVehicle.gain, values.underwaterMakeupGain, context, glide);
+    } else if (braking) {
+      setParam(postVehicle.gain, 0, context, glideOut);
+    }
+    if (next !== braking) setParam(vehicleDry.gain, next ? 0 : 1, context, next ? 0.012 : glideOut);
+    braking = next;
   };
-  apply();
+  underwaterPressure.frequency.value = soundtrackEffectParameters().underwaterPressureFrequencyHz;
+  applyVehicle();
 
   const ready = Promise.resolve();
 
@@ -249,9 +269,9 @@ export function createSoundtrackEffectsController({
       const result = applySoundtrackTransitionGains(state, params);
       return Object.freeze({ ...result, mode: "audio-param" });
     },
-    setVehicleMaster(value) { vehicleMaster = value === true; apply(); return getSnapshot(); },
-    setVehicleMacros(values) { vehicleMacros = normalizeSoundtrackVehicleMacros(values); apply(); return getSnapshot(); },
-    setManualEffects(values) { manualEffects = normalizeSoundtrackManualEffects(values); apply(); return getSnapshot(); },
+    setVehicleMaster(value) { vehicleMaster = value === true; applyVehicle(); return getSnapshot(); },
+    setVehicleMacros(values) { vehicleMacros = normalizeSoundtrackVehicleMacros(values); applyVehicle(); return getSnapshot(); },
+    setManualEffects(values) { manualEffects = normalizeSoundtrackManualEffects(values); manualGraph.set(manualEffects); return getSnapshot(); },
     getLevel,
     getSnapshot,
     destroy() {
@@ -263,9 +283,10 @@ export function createSoundtrackEffectsController({
       underwaterOne.disconnect();
       underwaterTwo.disconnect();
       underwaterPressure.disconnect();
+      vehicleDry.disconnect();
       postVehicle.disconnect();
+      vehicleSum.disconnect();
       output.disconnect();
-      limiter.disconnect();
       analyser.disconnect();
       master.disconnect();
       if (ownsContext) void context.close?.();

@@ -737,8 +737,10 @@ export function createSoundtrackPreviewController({
     pause,
     resume,
     setVehicleMaster(value) { effects.setVehicleMaster(value); return emit(); },
-    setVehicleEffects(values) { effects.setVehicleMacros(values); return emit(); },
-    setManualEffects(values) { effects.setManualEffects(values); return emit(); },
+    // Effect moves arrive many times a second and change nothing an observer
+    // shows: emitting each one re-rendered the whole App while a pad was dragged.
+    setVehicleEffects(values) { effects.setVehicleMacros(values); return snapshot(); },
+    setManualEffects(values) { effects.setManualEffects(values); return snapshot(); },
     requestPlayback() { playbackWanted = true; },
     getAudioContext: () => effects.getAudioContext?.() ?? null,
     getLevel: () => effects.getLevel?.() ?? 0,

@@ -657,3 +657,62 @@ test('speed-source reset removes phone response before Demo takes ownership',asy
   assert.equal(engine.getMacroSnapshot().values.underwater,0);engine.destroy();
  });
 });
+
+/** Whole-km/h measurements, as the car reports them, against the real detector. */
+async function brakeFromMeasurements({ decelerationMps2, periodMs, brakeMs = 2000, afterMs = 4000 }) {
+  const trace = [], sent = [];
+  await withFakeAudioEnvironment({}, async ({ createAudioEngine, timers, setClock }) => {
+    const engine = createAudioEngine(undefined, undefined, undefined, { onMacro: ({ values }) => sent.push(values.underwater) });
+    const brakeAt = 4000;
+    for (let at = 20; at <= brakeAt + brakeMs + afterMs; at += 20) {
+      setClock(at);
+      if (at % periodMs === 0) {
+        const kmh = Math.round(90 - decelerationMps2 * 3.6 * Math.min(brakeMs, Math.max(0, at - brakeAt)) / 1000);
+        engine.observeMeasuredSpeed(kmh, at);
+        engine.setSpeed(kmh);
+      }
+      if (at % 40 === 0) {
+        timers.runIntervals(40);
+        trace.push({ at: at - brakeAt, amount: engine.getMacroSnapshot().values.underwater });
+      }
+    }
+    engine.destroy();
+  });
+  return { trace, sent, brakeMs };
+}
+
+test("firm and emergency braking engage UNDERWATER quickly, hold it and let go", async () => {
+  for (const decelerationMps2 of [3.6, 5, 7, 9]) {
+    const { trace, sent, brakeMs } = await brakeFromMeasurements({ decelerationMps2, periodMs: 100 });
+    const label = `${decelerationMps2} m/s2`;
+    const engaged = trace.find(({ amount }) => amount >= 0.4)?.at;
+    assert.ok(engaged <= 640, `${label} engaged after ${engaged} ms`);
+    const held = trace.filter(({ at }) => at > 1000 && at < brakeMs);
+    assert.ok(held.every(({ amount }) => amount >= 0.4), `${label} dropped the effect while still braking`);
+    assert.ok(trace.find(({ at, amount }) => at > brakeMs && amount < 0.15)?.at - brakeMs <= 1000, `${label} did not let go`);
+    assert.equal(sent.at(-1), 0, "the listener was not told that braking ended");
+    assert.ok(Math.max(...sent) > 0.9);
+  }
+});
+
+test("a once-a-second provider still triggers UNDERWATER, and lift-off never does", async () => {
+  const slow = await brakeFromMeasurements({ decelerationMps2: 4, periodMs: 1000, brakeMs: 4000 });
+  assert.ok(slow.trace.some(({ amount }) => amount >= 0.4), "1 Hz braking was never heard");
+  for (const periodMs of [100, 160, 200, 240, 500, 1000]) {
+    const lift = await brakeFromMeasurements({ decelerationMps2: 1.6, periodMs, brakeMs: 5000 });
+    assert.ok(lift.trace.every(({ amount }) => amount < 0.4), `lift-off at ${periodMs} ms read as braking`);
+  }
+});
+
+test("braking depth is sent once per change, not on every tick", async () => {
+  await withFakeAudioEnvironment({}, async ({ createAudioEngine, context, timers }) => {
+    const engine = createAudioEngine();
+    await engine.setScore("fracture");
+    const node = context.worklets.find(({ processorName }) => processorName === "score-processor");
+    const count = () => node.port.messages.filter(({ type }) => type === "BRAKE").length;
+    const before = count();
+    for (let tick = 0; tick < 50; tick += 1) timers.runIntervals(40);
+    assert.ok(count() - before <= 1, `${count() - before} BRAKE messages while nothing changed`);
+    engine.destroy();
+  });
+});

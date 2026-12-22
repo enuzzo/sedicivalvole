@@ -125,7 +125,7 @@ export function createJunctionPlayer(context, destination, onSnapshot, onBankSta
 
   function applyMasterTone(time = context.currentTime, openCutoff = mixCutoff) {
     const parameters = junctionBrakeParameters(brake, openCutoff);
-    const timeConstant = brake > 0.2 ? 0.08 : 0.22;
+    const timeConstant = brake > 0.2 ? 0.03 : 0.12;
     masterFilter.frequency.setTargetAtTime(
       parameters.cutoffHz,
       time,

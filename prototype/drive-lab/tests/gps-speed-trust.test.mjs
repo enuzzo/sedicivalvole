@@ -15,7 +15,7 @@ function appWatch() {
   const end = source.indexOf("    watchRef.current = navigator.geolocation.watchPosition(", start);
   assert.ok(start >= 0 && end > start);
   let now = 0;
-  const speeds = [], events = [];
+  const speeds = [], measured = [], events = [];
   const ref = (current) => ({ current });
   const scope = {
     performance: { now: () => now },
@@ -26,6 +26,7 @@ function appWatch() {
     lastGpsSampleAtRef: ref(null), gpsSpeedLockedRef: ref(false),
     lastRawGpsSpeedRef: ref(null), gpsSpeedOnlyRef: ref(false),
     smoothedSpeedRef: ref(0),
+    audioRef: ref({ observeMeasuredSpeed: (kmh, atMs) => measured.push({ kmh, atMs }) }),
     radarDisplayFix: () => null, recordGpsSample: (value) => value,
     setAccuracy: () => {}, setGpsState: () => {},
     setSpeed: (value) => speeds.push(value),
@@ -34,7 +35,7 @@ function appWatch() {
   };
   runInNewContext(source.slice(start, end), scope);
   return {
-    speeds, events,
+    speeds, events, measured,
     observe(kmh, atMs) {
       now = atMs;
       scope.gpsPositionRef.current({ timestamp: Date.now(), coords: { speed: kmh / 3.6, accuracy: 9999.99 } });
@@ -50,6 +51,7 @@ test("the App waits for continuity before admitting its first speed-only sample"
   assert.equal(watch.motion().freshness, "lost");
   assert.equal(watch.events.at(-1).heldForConfidence, true);
   watch.observe(42, 100);
+  assert.deepEqual(watch.measured.map(({ kmh }) => Math.round(kmh)), [42], "braking evidence sees admitted measurements only");
   assert.deepEqual(watch.speeds, [42], "the first admitted value is not smoothed against rejected evidence");
   assert.equal(watch.motion().reason, "speed-only");
 });

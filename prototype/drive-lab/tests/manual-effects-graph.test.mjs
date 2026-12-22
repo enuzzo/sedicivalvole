@@ -10,6 +10,7 @@ import {
 class FakeParam {
   constructor(value = 0) { this.value = value; }
   cancelScheduledValues() {}
+  setValueAtTime(value) { this.value = value; this.jumped = true; }
   setTargetAtTime(value) { this.value = value; }
 }
 
@@ -20,7 +21,10 @@ class FakeNode {
     this.disconnected = false;
   }
   connect(target) { this.connections.push(target); return target; }
-  disconnect() { this.connections = []; this.disconnected = true; }
+  disconnect(target) {
+    if (target) { this.connections = this.connections.filter((node) => node !== target); return; }
+    this.connections = []; this.disconnected = true;
+  }
 }
 
 class FakeOscillator extends FakeNode {
@@ -206,4 +210,62 @@ test("the graph updates every processor, creates transfer curves, and tears down
   assert.equal(oscillators.every((node) => node.stopped), true);
   assert.equal(context.nodes.every((node) => node.disconnected), true);
   assert.equal(graph.set(allAt(0)), null);
+});
+
+test("an idle effect is not rendered, and a released one rings out before it is unplugged", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const context = createFakeContext();
+  const graph = createManualEffectsGraph(context);
+  const convolver = context.nodes.find((node) => node.kind === "convolver");
+  const heads = () => context.nodes.filter((node) => node.connections.some((target) => target.kind === "delay" && target.connections.includes(convolver))).length;
+  assert.deepEqual(graph.getActiveBranches(), []);
+  assert.equal(heads(), 0, "the room was fed at rest");
+
+  graph.set({ reverb: 0.72 });
+  assert.deepEqual(graph.getActiveBranches(), ["reverb"]);
+  assert.equal(heads(), 1);
+
+  graph.set({ reverb: 0 });
+  const advance = (seconds) => { context.currentTime += seconds; t.mock.timers.tick(seconds * 1000); };
+  advance(0.5);
+  assert.equal(heads(), 0, "a released room kept being fed");
+  assert.deepEqual(graph.getActiveBranches(), ["reverb"], "the tail was cut");
+  advance(4);
+  assert.deepEqual(graph.getActiveBranches(), []);
+
+  // A tap during the release must win over the pending unplug.
+  graph.set({ reverb: 0.72 });
+  graph.set({ reverb: 0 });
+  advance(0.1);
+  graph.set({ reverb: 0.72 });
+  advance(10);
+  assert.deepEqual(graph.getActiveBranches(), ["reverb"]);
+  assert.equal(heads(), 1);
+  graph.destroy();
+});
+
+test("a suspended context never cuts an effect that has not faded yet", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const context = createFakeContext();
+  const graph = createManualEffectsGraph(context);
+  graph.set({ highCut: 0.76 });
+  graph.set({ highCut: 0 });
+  t.mock.timers.tick(5_000);
+  assert.deepEqual(graph.getActiveBranches(), ["highCut"], "the audio clock had not moved");
+  graph.destroy();
+});
+
+test("from rest the processors start in place and only the mix ramps", () => {
+  const context = createFakeContext();
+  const graph = createManualEffectsGraph(context);
+  graph.set({ highCut: 0.76 });
+  const cutoff = manualEffectParameters({ highCut: 0.76 }).highCutCutoffHz;
+  const moved = context.nodes.filter((node) => node.kind === "filter" && node.frequency.value === cutoff);
+  assert.equal(moved.length, 2);
+  assert.ok(moved.every((node) => node.frequency.jumped), "a pad swept down from the open position");
+  graph.destroy();
+});
+
+test("the authored UNDERWATER hit leaves no untouched highs in the mix", () => {
+  assert.equal(manualEffectParameters(authoredHits).manualUnderwaterDry, 0);
 });

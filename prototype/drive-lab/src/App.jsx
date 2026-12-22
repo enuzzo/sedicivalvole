@@ -1315,7 +1315,13 @@ export function App() {
   const updateManualEffect = useCallback((id, nextValue) => {
     if (!SOUNDTRACK_MANUAL_CONTROLS.some((effect) => effect.id === id)) return;
     const value = Math.min(1, Math.max(0, Number(nextValue) || 0));
-    setSoundtrackManualEffects((current) => ({ ...current, [id]: value }));
+    // Sound first: the graph hears the pad in the event that moved it. React
+    // state follows, and re-sending equal values from its effect is a no-op.
+    const next = { ...soundtrackManualEffectsRef.current, [id]: value };
+    soundtrackManualEffectsRef.current = next;
+    soundtrackRef.current?.setManualEffects(next);
+    audioRef.current?.setManualEffects(next);
+    setSoundtrackManualEffects(next);
   }, []);
 
   const toggleMuted = useCallback(async () => {
@@ -1669,7 +1675,7 @@ export function App() {
           : (capturedAtMs - lastGpsSampleAtRef.current) / 1000;
         lastGpsSampleAtRef.current = capturedAtMs;
         const next = gpsSpeedLockedRef.current
-          ? smoothGpsSpeed(smoothedSpeedRef.current, kmh, elapsedSeconds)
+          ? smoothGpsSpeed(smoothedSpeedRef.current, kmh, elapsedSeconds, lastRawGpsSpeedRef.current?.kmh)
           : kmh;
         const speedOnly = unreliable && speedOnlyPlausible(lastRawGpsSpeedRef.current, kmh, capturedAtMs);
         lastRawGpsSpeedRef.current = { kmh, atMs: capturedAtMs };
@@ -1702,7 +1708,10 @@ export function App() {
             ...(speedOnly ? { speedOnly: true } : {}),
           });
         }
-        if (sourceRef.current === "GPS") setSpeed(next);
+        if (sourceRef.current === "GPS") {
+          audioRef.current?.observeMeasuredSpeed(kmh, capturedAtMs);
+          setSpeed(next);
+        }
         setGpsState("live");
       };
     watchRef.current = navigator.geolocation.watchPosition(
@@ -2041,6 +2050,11 @@ export function App() {
           // launch, so every launch shares it (one AudioContext contract).
           audioContext: soundtrackRef.current?.getAudioContext?.() ?? null,
           deferScoreWorklets: launchEngine || musicId === "soundtrack",
+          // Braking reaches the recording on the detector's own 40 ms clock, not
+          // through the 180 ms meter poll and a render of the whole App.
+          onMacro: QA_EFFECT ? null : (snapshot) => soundtrackRef.current?.setVehicleEffects({
+            underwater: snapshot.values.underwater,
+          }),
         },
       );
       if (!audioRef.current) throw new Error("Web Audio is unavailable");
@@ -3335,9 +3349,7 @@ export function App() {
     soundtrackRef.current?.setVehicleMaster(vehicleEffectsEnabled);
   }, [vehicleEffectsEnabled]);
   useEffect(() => {
-    soundtrackRef.current?.setVehicleEffects({
-      underwater: audioMacros.values.underwater,
-    });
+    if (QA_EFFECT) soundtrackRef.current?.setVehicleEffects({ underwater: audioMacros.values.underwater });
   }, [audioMacros]);
   useEffect(() => {
     soundtrackRef.current?.setManualEffects(soundtrackManualEffects);

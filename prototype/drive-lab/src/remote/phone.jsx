@@ -263,7 +263,9 @@ function RemotePad({ effect, value, pending, disabled, onChange }) {
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
     padRef.current?.releasePointerCapture?.(event.pointerId);
-    if (!drag.moved && event.type === "pointerup") toggle();
+    if (event.type === "pointercancel") {
+      if (drag.played) onChange(effect.id, 0);
+    } else if (!drag.moved && !drag.played) toggle();
   };
   return <div
     ref={padRef}
@@ -280,8 +282,11 @@ function RemotePad({ effect, value, pending, disabled, onChange }) {
     aria-valuetext={`${percent}%${pending ? ", sending" : active ? ", playing" : ", off"}`}
     onPointerDown={(event) => {
       if (disabled) return;
-      dragRef.current = { pointerId: event.pointerId, y: event.clientY, start: amount, moved: false };
+      // Like the car's own pads: a resting pad plays on touch, not on release.
+      const played = !active;
+      dragRef.current = { pointerId: event.pointerId, y: event.clientY, start: played ? effect.performanceAmount : amount, moved: false, played };
       padRef.current?.setPointerCapture?.(event.pointerId);
+      if (played) onChange(effect.id, effect.performanceAmount);
     }}
     onPointerMove={(event) => {
       const drag = dragRef.current;

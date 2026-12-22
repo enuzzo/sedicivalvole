@@ -297,3 +297,29 @@ test("repeated GPS zeros settle to zero without treating a high-speed zero as an
   assert.equal(speed,0);
   assert.equal(smoothGpsSpeed(0,.2,.2),0);
 });
+
+test("the displayed speed follows hard braking instead of reading it as bad data", () => {
+  for (const [decelerationMps2, periodMs] of [[3.6, 100], [7, 100], [9, 100], [7, 250], [5, 1000]]) {
+    let shown = 100, raw = 100, worst = 0;
+    for (let at = periodMs; ; at += periodMs) {
+      const car = 100 - decelerationMps2 * 3.6 * at / 1000;
+      if (car < 5) break;
+      const next = Math.round(car);
+      shown = smoothGpsSpeed(shown, next, periodMs / 1000, raw);
+      raw = next;
+      worst = Math.max(worst, Math.abs(shown - car));
+    }
+    const oneStep = decelerationMps2 * 3.6 * periodMs / 1000;
+    assert.ok(worst < 2.5 + oneStep, `${decelerationMps2} m/s2 every ${periodMs} ms trailed by ${worst.toFixed(1)} km/h`);
+  }
+});
+
+test("a repeated bad fix still cannot drag the displayed speed with it", () => {
+  let zero = 100, high = 40, rawZero = 100, rawHigh = 40;
+  for (let sample = 0; sample < 4; sample += 1) {
+    zero = smoothGpsSpeed(zero, 0, 0.1, rawZero); rawZero = 0;
+    high = smoothGpsSpeed(high, 200, 0.1, rawHigh); rawHigh = 200;
+  }
+  assert.ok(zero > 90, `four false zeros pulled 100 km/h down to ${zero}`);
+  assert.ok(high < 50, `four false peaks pushed 40 km/h up to ${high}`);
+});

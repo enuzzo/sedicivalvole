@@ -59,8 +59,10 @@ export function manualEffectParameters(values = {}) {
     flangerRateHz: 0.18 + flanger * 0.34 + stunt.flanger * 0.48,
     reverbDry: Math.max(0.29, 1 - reverb * 0.26 - stunt.reverb * 0.45),
     reverbWet: reverb * 0.9 + stunt.reverb * 0.2,
-    manualUnderwaterDry: Math.max(0, 1 - underwater * 0.92 - stunt.underwater * 0.08),
-    manualUnderwaterWet: underwater * 0.72 + stunt.underwater * 0.18,
+    // No dry signal is left at the authored hit: a quarter of it used to remain,
+    // and its untouched highs are what made the effect easy to miss.
+    manualUnderwaterDry: Math.max(0, 1 - underwater * 1.32),
+    manualUnderwaterWet: Math.min(1, underwater * 1.32) * 0.8 + stunt.underwater * 0.1,
     manualUnderwaterCutoffHz: exponentialRange(18_000, 460, underwater) * (1 - stunt.underwater * 0.52),
     manualUnderwaterSecondCutoffHz: exponentialRange(20_000, 720, underwater) * (1 - stunt.underwater * 0.52),
     manualUnderwaterResonance: 0.7 + underwater * 3.8 + stunt.underwater * 2.5,
@@ -94,17 +96,33 @@ export function manualEffectParameters(values = {}) {
   });
 }
 
-const setParam = (param, value, context, seconds = 0.035) => {
+// Time constants. A pad must be heard at once: from rest the wet branch is
+// silent, so its processors jump straight to the played setting and only the
+// dry/wet crossfade ramps. While an effect is already playing every parameter
+// glides, short enough to follow a finger and long enough not to zip.
+const ENGAGE_SECONDS = 0.009;
+const GLIDE_SECONDS = 0.02;
+const RELEASE_SECONDS = 0.03;
+
+const setParam = (param, value, context, seconds = GLIDE_SECONDS) => {
   if (!param) return;
   const time = context?.currentTime ?? 0;
   try {
     param.cancelScheduledValues?.(time);
-    param.setTargetAtTime?.(value, time, seconds);
+    if (seconds === 0 && typeof param.setValueAtTime === "function") param.setValueAtTime(value, time);
+    else param.setTargetAtTime?.(value, time, seconds);
     if (typeof param.setTargetAtTime !== "function") param.value = value;
   } catch {
     param.value = value;
   }
 };
+
+// Soundtrack and Play the Road share one AudioContext, so they share the room.
+const impulses = new WeakMap();
+function sharedImpulse(context) {
+  if (!impulses.has(context)) impulses.set(context, makeImpulse(context));
+  return impulses.get(context);
+}
 
 function makeImpulse(context, seconds = 2.65) {
   const length = Math.max(1, Math.floor(context.sampleRate * seconds));
@@ -142,6 +160,15 @@ function makeDriveCurve(amount) {
     curve[index] = drive > 0 ? Math.tanh(value * drive) / normalizer : value;
   }
   return curve;
+}
+
+// Transfer curves are rebuilt only for a setting not seen before: a drag used to
+// allocate two 4,097-point curves on every pointer move, whatever it moved.
+const curves = new Map();
+function cachedCurve(kind, setting, make) {
+  const key = `${kind}:${setting}`;
+  if (!curves.has(key)) curves.set(key, make(setting));
+  return curves.get(key);
 }
 
 /** Creates one identical eight-effect performance chain in any AudioContext. */
@@ -210,8 +237,8 @@ export function createManualEffectsGraph(context) {
   const limiter = context.createDynamicsCompressor();
   const output = context.createGain();
 
-  reverb.buffer = makeImpulse(context);
   reverb.normalize = true;
+  reverb.buffer = sharedImpulse(context);
   reverbPreDelay.delayTime.value = 0.034;
   reverbHighpass.type = "highpass";
   reverbHighpass.frequency.value = 120;
@@ -263,96 +290,180 @@ export function createManualEffectsGraph(context) {
     bitcrushWet.gain, bassDriveWet.gain, radioCutWet.gain, highCutWet.gain,
   ]) gain.value = 0;
 
+  // Dry spine: always connected, and the only path while nothing is playing.
   input.connect(flangerDry).connect(flangerSum);
-  input.connect(flangerDelay).connect(flangerWet).connect(flangerSum);
+  flangerSum.connect(reverbDry).connect(reverbSum);
+  reverbSum.connect(underwaterDry).connect(underwaterSum);
+  underwaterSum.connect(phaserDry).connect(phaserSum);
+  phaserSum.connect(bitcrushDry).connect(bitcrushSum);
+  bitcrushSum.connect(bassDriveDry).connect(bassDriveSum);
+  bassDriveSum.connect(radioCutDry).connect(radioCutSum);
+  radioCutSum.connect(highCutDry).connect(highCutSum);
+  highCutSum.connect(limiter).connect(output);
+
+  // Wet branches, each built up to its wet gain and left unplugged from the
+  // spine. A branch that reaches no output is not rendered, so an idle effect
+  // costs the audio thread nothing; see `plug` and `unplug`.
+  flangerDelay.connect(flangerWet);
   flangerDelay.connect(flangerFeedback).connect(flangerDelay);
   flangerLfo.connect(flangerDepth).connect(flangerDelay.delayTime);
-
-  flangerSum.connect(reverbDry).connect(reverbSum);
-  flangerSum.connect(reverbPreDelay).connect(reverb).connect(reverbHighpass).connect(reverbTone).connect(reverbWet).connect(reverbSum);
-
-  reverbSum.connect(underwaterDry).connect(underwaterSum);
-  reverbSum.connect(underwaterOne).connect(underwaterTwo).connect(underwaterPressure).connect(underwaterTexture).connect(underwaterWet).connect(underwaterSum);
-
-  underwaterSum.connect(phaserDry).connect(phaserSum);
-  underwaterSum.connect(phaserStages[0]);
+  reverbPreDelay.connect(reverb).connect(reverbHighpass).connect(reverbTone).connect(reverbWet);
+  underwaterOne.connect(underwaterTwo).connect(underwaterPressure).connect(underwaterTexture).connect(underwaterWet);
   phaserStages.forEach((stage, index) => {
     if (index < phaserStages.length - 1) stage.connect(phaserStages[index + 1]);
     phaserLfo.connect(phaserDepths[index]).connect(stage.frequency);
   });
-  phaserStages.at(-1).connect(phaserWet).connect(phaserSum);
+  phaserStages.at(-1).connect(phaserWet);
   phaserStages.at(-1).connect(phaserFeedback).connect(phaserStages[0]);
+  bitcrushShaper.connect(bitcrushTone).connect(bitcrushWet);
+  bassCutOne.connect(bassCutTwo).connect(bassDriveWet);
+  radioCutHighpass.connect(radioCutHighpassTwo).connect(radioCutLowpass).connect(radioCutLowpassTwo).connect(radioCutPresence).connect(radioCutWet);
+  highCutOne.connect(highCutTwo).connect(highCutWet);
 
-  phaserSum.connect(bitcrushDry).connect(bitcrushSum);
-  phaserSum.connect(bitcrushShaper).connect(bitcrushTone).connect(bitcrushWet).connect(bitcrushSum);
-
-  bitcrushSum.connect(bassDriveDry).connect(bassDriveSum);
-  bitcrushSum.connect(bassCutOne).connect(bassCutTwo).connect(bassDriveWet).connect(bassDriveSum);
-
-  bassDriveSum.connect(radioCutDry).connect(radioCutSum);
-  bassDriveSum.connect(radioCutHighpass).connect(radioCutHighpassTwo).connect(radioCutLowpass).connect(radioCutLowpassTwo).connect(radioCutPresence).connect(radioCutWet).connect(radioCutSum);
-  radioCutSum.connect(highCutDry).connect(highCutSum);
-  radioCutSum.connect(highCutOne).connect(highCutTwo).connect(highCutWet).connect(highCutSum);
-  highCutSum.connect(limiter).connect(output);
+  // `tail` is how long a branch keeps ringing once its input is unplugged. It
+  // stays rendered for that long, so the next tap never replays an old tail.
+  const branches = {
+    flanger: { from: input, head: flangerDelay, wet: flangerWet, sum: flangerSum, tail: 0.4 },
+    reverb: { from: flangerSum, head: reverbPreDelay, wet: reverbWet, sum: reverbSum, tail: 2.9 },
+    underwater: { from: reverbSum, head: underwaterOne, wet: underwaterWet, sum: underwaterSum, tail: 0.3 },
+    phaser: { from: underwaterSum, head: phaserStages[0], wet: phaserWet, sum: phaserSum, tail: 0.4 },
+    bitcrush: { from: phaserSum, head: bitcrushShaper, wet: bitcrushWet, sum: bitcrushSum, tail: 0.1 },
+    bassDrive: { from: bitcrushSum, head: bassCutOne, wet: bassDriveWet, sum: bassDriveSum, tail: 0.3 },
+    radioCut: { from: bassDriveSum, head: radioCutHighpass, wet: radioCutWet, sum: radioCutSum, tail: 0.3 },
+    highCut: { from: radioCutSum, head: highCutOne, wet: highCutWet, sum: highCutSum, tail: 0.3 },
+  };
+  for (const branch of Object.values(branches)) Object.assign(branch, { fed: false, heard: false, releasedAt: 0, timer: null });
 
   flangerLfo.start();
   phaserLfo.start();
 
   let current = normalizeManualEffects();
   let destroyed = false;
+  const plug = (branch) => {
+    globalThis.clearTimeout(branch.timer);
+    branch.timer = null;
+    if (!branch.fed) branch.from.connect(branch.head);
+    if (!branch.heard) branch.wet.connect(branch.sum);
+    branch.fed = true;
+    branch.heard = true;
+  };
+  // Follows the audio clock: a suspended context has not faded anything yet.
+  const unplug = (branch, first = true) => {
+    if (first) branch.releasedAt = context.currentTime;
+    const faded = RELEASE_SECONDS * 10;
+    globalThis.clearTimeout(branch.timer);
+    const wait = branch.fed ? faded : faded + branch.tail;
+    branch.timer = globalThis.setTimeout(() => {
+      if (destroyed) return;
+      const elapsed = context.currentTime - branch.releasedAt;
+      if (branch.fed && elapsed >= faded) {
+        try { branch.from.disconnect(branch.head); } catch { /* already unplugged */ }
+        branch.fed = false;
+      }
+      if (!branch.fed && elapsed >= faded + branch.tail) {
+        try { branch.wet.disconnect(branch.sum); } catch { /* already unplugged */ }
+        branch.heard = false;
+        branch.timer = null;
+        return;
+      }
+      unplug(branch, false);
+    }, Math.max(60, wait * 1000));
+    branch.timer?.unref?.();
+  };
+
+  // Each writer receives the glide time of its processors, zero from rest.
+  const writers = {
+    flanger(p, at) {
+      setParam(flangerDelay.delayTime, p.flangerDelaySeconds, context, at);
+      setParam(flangerDepth.gain, p.flangerModulationSeconds, context, at);
+      setParam(flangerFeedback.gain, p.flangerFeedback, context, at);
+      setParam(flangerLfo.frequency, p.flangerRateHz, context, at);
+    },
+    reverb() {},
+    underwater(p, at) {
+      setParam(underwaterOne.frequency, p.manualUnderwaterCutoffHz, context, at);
+      setParam(underwaterTwo.frequency, p.manualUnderwaterSecondCutoffHz, context, at);
+      setParam(underwaterOne.Q, p.manualUnderwaterResonance, context, at);
+      setParam(underwaterTwo.Q, p.manualUnderwaterResonance * 0.82, context, at);
+      setParam(underwaterPressure.gain, p.manualUnderwaterPressureGainDb, context, at);
+      const drive = Math.round(p.manualUnderwaterTextureDrive * 20) / 20;
+      // No curve at all below the stunt zone: an identity curve would still
+      // pay for (and be delayed by) the 2x oversampling.
+      const curve = drive > 0 ? cachedCurve("drive", drive, makeDriveCurve) : null;
+      if (underwaterTexture.curve !== curve) underwaterTexture.curve = curve;
+    },
+    phaser(p, at) {
+      setParam(phaserFeedback.gain, p.phaserFeedback, context, at);
+      setParam(phaserLfo.frequency, p.phaserRateHz, context, at);
+      phaserStages.forEach((stage, index) => {
+        setParam(stage.frequency, p.phaserCenterHz * (1 + index * 0.34), context, at);
+        setParam(phaserDepths[index].gain, p.phaserModulationHz * (1 + index * 0.2), context, at);
+      });
+    },
+    bitcrush(p, at) {
+      setParam(bitcrushTone.frequency, p.bitcrushToneHz, context, at);
+      const curve = cachedCurve("levels", p.bitcrushLevels, makeQuantizedCurve);
+      if (bitcrushShaper.curve !== curve) bitcrushShaper.curve = curve;
+    },
+    bassDrive(p, at) {
+      setParam(bassCutOne.frequency, p.bassCutHz, context, at);
+      setParam(bassCutTwo.frequency, p.bassCutHz, context, at);
+      setParam(bassCutTwo.Q, p.bassCutResonance, context, at);
+    },
+    radioCut(p, at) {
+      setParam(radioCutHighpass.frequency, p.radioCutHighpassHz, context, at);
+      setParam(radioCutHighpassTwo.frequency, p.radioCutHighpassHz, context, at);
+      setParam(radioCutLowpass.frequency, p.radioCutLowpassHz, context, at);
+      setParam(radioCutLowpassTwo.frequency, p.radioCutLowpassHz, context, at);
+      setParam(radioCutHighpassTwo.Q, p.radioCutResonance, context, at);
+      setParam(radioCutLowpassTwo.Q, p.radioCutResonance, context, at);
+      setParam(radioCutPresence.gain, p.radioCutPresenceDb, context, at);
+    },
+    highCut(p, at) {
+      setParam(highCutOne.frequency, p.highCutCutoffHz, context, at);
+      setParam(highCutTwo.frequency, p.highCutCutoffHz, context, at);
+      setParam(highCutTwo.Q, p.highCutResonance, context, at);
+    },
+  };
+  const mixes = {
+    flanger: [flangerDry, (p) => p.flangerDry, (p) => p.flangerWet],
+    reverb: [reverbDry, (p) => p.reverbDry, (p) => p.reverbWet],
+    underwater: [underwaterDry, (p) => p.manualUnderwaterDry, (p) => p.manualUnderwaterWet * p.manualUnderwaterMakeupGain],
+    phaser: [phaserDry, (p) => p.phaserDry, (p) => p.phaserWet],
+    bitcrush: [bitcrushDry, (p) => p.bitcrushDry, (p) => p.bitcrushWet],
+    bassDrive: [bassDriveDry, (p) => p.bassDriveDry, (p) => p.bassDriveWet],
+    radioCut: [radioCutDry, (p) => p.radioCutDry, (p) => p.radioCutWet],
+    highCut: [highCutDry, (p) => p.highCutDry, (p) => p.highCutWet],
+  };
+
   const apply = (values = current) => {
+    const previous = current;
     current = normalizeManualEffects(values);
     const parameters = manualEffectParameters(current);
-    setParam(flangerDry.gain, parameters.flangerDry, context);
-    setParam(flangerWet.gain, parameters.flangerWet, context);
-    setParam(flangerDelay.delayTime, parameters.flangerDelaySeconds, context);
-    setParam(flangerDepth.gain, parameters.flangerModulationSeconds, context);
-    setParam(flangerFeedback.gain, parameters.flangerFeedback, context);
-    setParam(flangerLfo.frequency, parameters.flangerRateHz, context);
-    setParam(reverbDry.gain, parameters.reverbDry, context);
-    setParam(reverbWet.gain, parameters.reverbWet, context);
-    setParam(underwaterDry.gain, parameters.manualUnderwaterDry, context);
-    setParam(underwaterWet.gain, parameters.manualUnderwaterWet * parameters.manualUnderwaterMakeupGain, context, 0.06);
-    setParam(underwaterOne.frequency, parameters.manualUnderwaterCutoffHz, context, 0.06);
-    setParam(underwaterTwo.frequency, parameters.manualUnderwaterSecondCutoffHz, context, 0.06);
-    setParam(underwaterOne.Q, parameters.manualUnderwaterResonance, context);
-    setParam(underwaterTwo.Q, parameters.manualUnderwaterResonance * 0.82, context);
-    setParam(underwaterPressure.gain, parameters.manualUnderwaterPressureGainDb, context);
-    underwaterTexture.curve = makeDriveCurve(parameters.manualUnderwaterTextureDrive);
-    setParam(phaserDry.gain, parameters.phaserDry, context);
-    setParam(phaserWet.gain, parameters.phaserWet, context);
-    setParam(phaserFeedback.gain, parameters.phaserFeedback, context);
-    setParam(phaserLfo.frequency, parameters.phaserRateHz, context);
-    phaserStages.forEach((stage, index) => {
-      setParam(stage.frequency, parameters.phaserCenterHz * (1 + index * 0.34), context);
-      setParam(phaserDepths[index].gain, parameters.phaserModulationHz * (1 + index * 0.2), context);
-    });
-    setParam(bitcrushDry.gain, parameters.bitcrushDry, context);
-    setParam(bitcrushWet.gain, parameters.bitcrushWet, context);
-    setParam(bitcrushTone.frequency, parameters.bitcrushToneHz, context);
-    bitcrushShaper.curve = makeQuantizedCurve(parameters.bitcrushLevels);
-    setParam(bassDriveDry.gain, parameters.bassDriveDry, context);
-    setParam(bassDriveWet.gain, parameters.bassDriveWet, context);
-    setParam(bassCutOne.frequency, parameters.bassCutHz, context, 0.05);
-    setParam(bassCutTwo.frequency, parameters.bassCutHz, context, 0.05);
-    setParam(bassCutTwo.Q, parameters.bassCutResonance, context);
-    setParam(radioCutDry.gain, parameters.radioCutDry, context);
-    setParam(radioCutWet.gain, parameters.radioCutWet, context);
-    setParam(radioCutHighpass.frequency, parameters.radioCutHighpassHz, context, 0.05);
-    setParam(radioCutHighpassTwo.frequency, parameters.radioCutHighpassHz, context, 0.05);
-    setParam(radioCutLowpass.frequency, parameters.radioCutLowpassHz, context, 0.05);
-    setParam(radioCutLowpassTwo.frequency, parameters.radioCutLowpassHz, context, 0.05);
-    setParam(radioCutHighpassTwo.Q, parameters.radioCutResonance, context);
-    setParam(radioCutLowpassTwo.Q, parameters.radioCutResonance, context);
-    setParam(radioCutPresence.gain, parameters.radioCutPresenceDb, context);
-    setParam(highCutDry.gain, parameters.highCutDry, context);
-    setParam(highCutWet.gain, parameters.highCutWet, context);
-    setParam(highCutOne.frequency, parameters.highCutCutoffHz, context, 0.05);
-    setParam(highCutTwo.frequency, parameters.highCutCutoffHz, context, 0.05);
-    setParam(highCutTwo.Q, parameters.highCutResonance, context);
+    for (const id of MANUAL_EFFECT_IDS) {
+      if (current[id] === previous[id]) continue;
+      const branch = branches[id];
+      const [dry, dryLevel, wetLevel] = mixes[id];
+      const fromRest = previous[id] === 0;
+      if (current[id] > 0) {
+        // Still ringing from a release: glide, because the branch is audible.
+        const silent = fromRest && !branch.heard;
+        plug(branch);
+        writers[id](parameters, silent ? 0 : GLIDE_SECONDS);
+        const seconds = fromRest ? ENGAGE_SECONDS : GLIDE_SECONDS;
+        setParam(dry.gain, dryLevel(parameters), context, seconds);
+        setParam(branch.wet.gain, wetLevel(parameters), context, seconds);
+      } else {
+        // The character holds while it fades; only the mix moves.
+        if (id === "flanger") setParam(flangerFeedback.gain, 0, context, RELEASE_SECONDS);
+        if (id === "phaser") setParam(phaserFeedback.gain, 0, context, RELEASE_SECONDS);
+        setParam(dry.gain, 1, context, RELEASE_SECONDS);
+        setParam(branch.wet.gain, 0, context, RELEASE_SECONDS);
+        unplug(branch);
+      }
+    }
     return Object.freeze({ values: current, parameters });
   };
-  apply();
 
   const nodes = [
     input, flangerDry, flangerDelay, flangerWet, flangerFeedback, flangerSum,
@@ -372,9 +483,12 @@ export function createManualEffectsGraph(context) {
     output,
     set(values) { return destroyed ? null : apply(values); },
     getSnapshot: () => Object.freeze({ values: current, destroyed }),
+    /** Effects the audio thread is rendering now, ringing tails included. */
+    getActiveBranches: () => MANUAL_EFFECT_IDS.filter((id) => branches[id].heard),
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      for (const branch of Object.values(branches)) globalThis.clearTimeout(branch.timer);
       try { flangerLfo.stop(); } catch { /* already stopped */ }
       try { phaserLfo.stop(); } catch { /* already stopped */ }
       for (const node of nodes) {

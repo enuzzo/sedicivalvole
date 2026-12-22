@@ -42,7 +42,8 @@
     "qa:splash-gradient": "node scripts/qa-splash-gradient.mjs",
     "qa:visual": "node scripts/qa-visual-regression.mjs",
     "qa:text-fit": "node scripts/qa-text-fit.mjs",
-    "qa:engine-acoustics": "node scripts/qa-engine-acoustics.mjs"
+    "qa:engine-acoustics": "node scripts/qa-engine-acoustics.mjs",
+    "qa:response": "node scripts/qa-response.mjs"
   },
   "dependencies": {
     "@react-three/fiber": "9.7.0",
