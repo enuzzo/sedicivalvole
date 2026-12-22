@@ -17,6 +17,7 @@ import {
 } from "./drivey-model.js";
 import {
   advanceResponse,
+  createAudioMacroSnapshot,
   createResponseState,
 } from "../../response-mapping.js";
 import {
@@ -125,7 +126,7 @@ function applyBridgeState(bridge, values, state) {
   const profile = driveyMotionProfile({
     speedKmh: values.speed,
     roadResponse: state.roadResponse.value,
-    audioLevel: values.audioLevel,
+    audioLevel: values.getAudioLevel?.() ?? values.audioLevel,
     effect: values.effect,
     macroSnapshot: values.macroSnapshot,
     reducedMotion: values.reducedMotion,
@@ -185,7 +186,9 @@ function applyBridgeState(bridge, values, state) {
 export function DriveyField({
   speed,
   audioLevel = 0,
+  getAudioLevel = null,
   macroSnapshot = null,
+  getLiveSignal = null,
   theme,
   effect,
   settings = DEFAULT_DRIVEY_SETTINGS,
@@ -198,7 +201,9 @@ export function DriveyField({
   const valuesRef = useRef({
     speed,
     audioLevel,
+    getAudioLevel,
     macroSnapshot,
+    getLiveSignal,
     theme,
     effect,
     settings,
@@ -209,7 +214,9 @@ export function DriveyField({
   valuesRef.current = {
     speed,
     audioLevel,
+    getAudioLevel,
     macroSnapshot,
+    getLiveSignal,
     theme,
     effect,
     settings,
@@ -320,7 +327,11 @@ export function DriveyField({
       animationFrame = requestAnimationFrame(sync);
       if (bridgeState !== "ready" || !bridge) return;
       try {
-        applyBridgeState(bridge, valuesRef.current, appliedState);
+        // Braking is read in the frame that draws it, not from the 180 ms poll.
+        const brake = valuesRef.current.getLiveSignal?.().brake;
+        applyBridgeState(bridge, brake == null ? valuesRef.current : {
+          ...valuesRef.current, macroSnapshot: createAudioMacroSnapshot({ underwater: brake }),
+        }, appliedState);
       } catch (error) {
         fail(error);
       }

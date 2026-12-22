@@ -116,6 +116,7 @@ export function advancePrtclMacroTransition(
 export function prtclMotionProfile({
   speedKmh = 0,
   audioLevel = 0,
+  beat = 0,
   effect = null,
   macroSnapshot = null,
   macroAmounts = null,
@@ -132,10 +133,14 @@ export function prtclMotionProfile({
   const naturalPointScale = 0.82 + pointScaleEnergy * 0.66;
   const naturalFormScale = 0.68 + pointScaleEnergy * 0.47;
   const collapse = 1 - underwater;
+  // An onset swells the points and lights the crests; the road alone still owns
+  // how large the form is.
+  const accent = reducedMotion ? 0 : clamp(beat) * collapse;
 
   return {
     roadEnergy,
     colourEnergy,
+    accent,
     pointScale: naturalPointScale * (0.275 + collapse * 0.725),
     formScale: naturalFormScale * (0.225 + collapse * 0.775),
     depthScale: (0.86 + roadEnergy * 0.36) * (0.38 + collapse * 0.62),

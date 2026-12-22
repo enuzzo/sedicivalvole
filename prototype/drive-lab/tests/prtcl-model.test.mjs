@@ -202,7 +202,8 @@ test("LAB calibration stays optional and bounded inside the project renderer", (
 
 test("the product feeds authored audio macros into the shared PRTCL field", () => {
   assert.match(fieldSource, /macroSnapshot = null/);
-  assert.match(appSource, /<PrtclField[\s\S]*?macroSnapshot=\{audioMacros\}/);
+  assert.match(appSource, /<PrtclField[\s\S]*?getLiveSignal=\{getLiveSignal\}/);
+  assert.match(fieldSource, /createAudioMacroSnapshot\(\{ underwater: live\.brake \}\)/);
 });
 
 test("PRTCL uses the shared text-only TYPE cycle separate from the palette", () => {

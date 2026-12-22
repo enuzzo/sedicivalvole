@@ -132,7 +132,13 @@ test("the public visual lazily loads the exact renderer and owns a Canvas2D fall
   assert.match(appSource, /lazy\(\(\) => import\("\.\/environments\/shadergradient\/shadergradient-field\.jsx"\)\)/);
   assert.match(appSource, /environment\.renderer === "shadergradient"/);
   assert.match(appSource, /studyId=\{environment\.studyId\}/);
-  assert.match(appSource, /<ShaderGradientField[\s\S]*?macroSnapshot=\{audioMacros\}[\s\S]*?theme=\{theme\}/);
+  assert.match(appSource, /<ShaderGradientField[\s\S]*?getLiveSignal=\{getLiveSignal\}[\s\S]*?theme=\{theme\}/);
+  // The upstream component builds a material per prop change and multiplies
+  // elapsed time by its speed, so nothing live may reach it as a prop.
+  const upstream = fieldSource.slice(fieldSource.indexOf("const field = useMemo"), fieldSource.indexOf("), [colors, study, theme]);"));
+  assert.match(upstream, /<ShaderGradient\n/);
+  assert.doesNotMatch(upstream, /effective|speed=|audioLevel|macroSnapshot/);
+  assert.match(fieldSource, /phaseRef\.current \+= eased\.uSpeed \* seconds/);
   assert.match(fieldSource, /color1=\{colors\.color1\}/);
   assert.equal(packageSource.dependencies["@shadergradient/react"], "2.4.20");
 });

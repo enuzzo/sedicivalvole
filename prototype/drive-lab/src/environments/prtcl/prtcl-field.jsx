@@ -4,6 +4,7 @@ import {
   normalizePrtclSettings,
 } from "./prtcl-model.js";
 import { createPrtclRenderer, prtclWebglAvailable } from "./prtcl-renderer.js";
+import { createAudioMacroSnapshot } from "../../response-mapping.js";
 
 const MAX_PRTCL_PIXEL_RATIO = 1.25;
 
@@ -18,6 +19,7 @@ function surfaceSize(canvas) {
 
 export function PrtclField({
   getMotionSample,
+  getLiveSignal = null,
   speed,
   audioLevel = 0,
   macroSnapshot = null,
@@ -37,6 +39,7 @@ export function PrtclField({
   const type = normalizePrtclSettings(settings).type;
   const valuesRef = useRef({
     getMotionSample,
+    getLiveSignal,
     speed,
     audioLevel,
     macroSnapshot,
@@ -47,6 +50,7 @@ export function PrtclField({
   });
   valuesRef.current = {
     getMotionSample,
+    getLiveSignal,
     speed,
     audioLevel,
     macroSnapshot,
@@ -100,11 +104,13 @@ export function PrtclField({
           renderer.resize(width, height, pixelRatio);
         }
         const current = valuesRef.current;
+        const live = current.getLiveSignal?.();
         renderer.render({
           speedKmh: current.speed,
-          audioLevel: current.audioLevel,
+          audioLevel: live?.level ?? current.audioLevel,
+          beat: live?.beat ?? 0,
           effect: current.effect,
-          macroSnapshot: current.macroSnapshot,
+          macroSnapshot: live ? createAudioMacroSnapshot({ underwater: live.brake }) : current.macroSnapshot,
           reducedMotion: current.reducedMotion,
           deltaSeconds: elapsed,
           calibration: current.calibration,

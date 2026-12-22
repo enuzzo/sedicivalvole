@@ -29,6 +29,7 @@ import {
   speedToTimeRate,
 } from "./meridian-model.js";
 import { visualCurveTarget, advanceCurveSpring } from "../../motion/aperture-curve.js";
+import { advanceApertureRings } from "../../aperture-model.js";
 
 // Elements wrap past the camera rather than at it, so nothing pops out of
 // existence in front of the viewer.
@@ -146,6 +147,8 @@ const SHARED_HEADER = `#version 300 es
   uniform float u_depthCompression;
   uniform float u_peripheralStretch;
   uniform float u_peripheralParallax;
+  uniform float u_submerge;
+  uniform float u_swell;
 ${meridianDistortionGlsl()}
 
   vec3 applySpeedLens(vec3 world, float progress) {
@@ -154,6 +157,11 @@ ${meridianDistortionGlsl()}
     world.x *= mix(1.0, u_peripheralStretch, edge * nearWeight);
     world.x += sign(world.x) * u_peripheralParallax * edge * nearWeight * 2.4;
     world.z *= u_depthCompression;
+    // UNDERWATER: everything solid sways as if seen through moving water. The
+    // road plane stays put, so the axis of travel is never in doubt.
+    float height = abs(world.y);
+    world.x += u_submerge * sin(world.y * 0.42 + progress * 26.0 + u_swell) * min(1.0, height * 0.3) * 1.15;
+    world.y += u_submerge * sin(world.x * 0.24 - u_swell * 0.8 + progress * 18.0) * min(1.0, height * 0.2) * 0.6;
     return world;
   }
 `;
@@ -339,7 +347,11 @@ const ARCHITECTURE_VERTEX = `${SHARED_HEADER}
   in vec2 a_shear; // x and z shear per unit height
 
   uniform float u_architectureFraction;
+  uniform float u_mirror;
+  uniform vec2 u_rings[3];
 
+  out float v_wave;
+  out float v_height;
   out vec3 v_normal;
   out vec2 v_uv;
   out float v_progress;
@@ -361,8 +373,17 @@ const ARCHITECTURE_VERTEX = `${SHARED_HEADER}
     local.xy = mat2(cr, -sr, sr, cr) * local.xy;
     vec3 world = local + vec3(a_offset.x, a_offset.y, -u_travelLength + travelled);
     float progress = clamp(-world.z / u_travelLength, 0.0, 1.0);
+    // The same instances, turned over the road surface, are its reflection.
+    v_height = world.y;
+    world.y *= 1.0 - 2.0 * u_mirror;
     world.xy += getDistortion(progress);
     world = applySpeedLens(world, progress);
+    // Each musical onset lights the corridor from the far end to the viewer.
+    v_wave = 0.0;
+    for (int ring = 0; ring < 3; ring += 1) {
+      float behind = progress - u_rings[ring].x;
+      v_wave += (behind < 0.0 ? exp(behind * 60.0) : exp(-behind * 15.0)) * u_rings[ring].y;
+    }
 
     gl_Position = u_viewProjection * vec4(world, 1.0);
     vec3 normal = normalize(a_normal / max(a_scale, vec3(0.001)));
@@ -388,7 +409,15 @@ const ARCHITECTURE_FRAGMENT = `#version 300 es
   uniform float u_fogDensity;
   uniform float u_volumeGlow;
   uniform vec3 u_fogColor;
+  uniform float u_mirror;
+  uniform float u_submerge;
+  uniform float u_swell;
+  uniform float u_bass;
+  uniform float u_presence;
+  uniform float u_shimmer;
 
+  in float v_wave;
+  in float v_height;
   in vec3 v_normal;
   in vec2 v_uv;
   in float v_progress;
@@ -438,13 +467,31 @@ const ARCHITECTURE_FRAGMENT = `#version 300 es
         + mix(u_light, u_accent, 0.25) * (edge * 0.5 + bevel * 1.25) * (0.4 + u_volumeGlow * 0.6);
     }
 
+    // Portals answer the beat fully; bands and blades only catch the light.
+    float answer = v_material > 4.5 ? 1.0 : (v_material > 0.5 && v_material < 1.5 ? 0.12 : 0.4);
+    material *= 1.0 - u_presence * 0.42 * answer;
+    material += mix(material, u_light, 0.42) * (v_wave * 2.1 + u_bass * 0.2) * answer;
+
     // Distance dissolves into the dusk horizon rather than into black.
     float fog = exp(-v_progress * u_fogDensity) * (1.0 - smoothstep(0.62, 1.0, v_progress));
-    vec3 colour = mix(u_fogColor, material, fog);
+    // Water keeps the shape and takes the light: bright cores dim, slow caustic
+    // bands crawl over what is near.
+    if (u_submerge > 0.002) {
+      float caustic = pow(max(0.0, sin(v_uv.y * 9.0 + v_uv.x * 3.0 + u_swell * 1.3) * sin(v_uv.x * 7.0 - v_progress * 40.0 - u_swell)), 2.0);
+      material = mix(material, material * 0.42 + mix(u_secondary, u_light, 0.4) * caustic * 0.7 * (1.0 - v_progress), u_submerge);
+    }
+    vec3 colour = mix(u_fogColor * (1.0 - u_submerge * 0.45), material, fog);
     float glassAlpha = v_material > 0.5 && v_material < 1.5 ? 0.92 : 1.0;
     // Portals passing overhead dissolve early instead of sweeping the frame.
     float nearFade = smoothstep(0.0, v_material > 4.5 ? 0.16 : 0.04, v_progress);
-    outColor = vec4(colour, v_alpha * glassAlpha * nearFade);
+    float alpha = v_alpha * glassAlpha * nearFade;
+    if (u_mirror > 0.5) {
+      // Damp asphalt: the reflection is strongest at the foot of each frame and
+      // at a grazing angle, and long ripples break it as the road passes.
+      float ripple = 0.80 + 0.20 * sin(v_height * 5.0 + u_shimmer + v_progress * 90.0);
+      alpha *= 0.46 * exp(-v_height * 0.17) * mix(0.55, 1.0, smoothstep(0.02, 0.3, v_progress)) * ripple;
+    }
+    outColor = vec4(colour, alpha);
   }
 `;
 
@@ -468,6 +515,8 @@ const BACKGROUND_FRAGMENT = `#version 300 es
   uniform float u_flow;
   uniform float u_aspect;
   uniform float u_sunScale;
+  uniform float u_submerge;
+  uniform float u_swell;
   uniform float u_bank;
   uniform vec2 u_vanish;
   in vec2 v_uv;
@@ -511,6 +560,15 @@ const BACKGROUND_FRAGMENT = `#version 300 es
     float line = exp(-abs(above) * 900.0) * 0.85 + exp(-abs(above) * 55.0) * 0.16;
     colour += mix(u_light, u_accent, 0.35) * line;
     colour += u_mid * u_flow * exp(-length(vec2((uv.x - u_vanish.x) * u_aspect, above)) * 4.0) * 0.02;
+    if (u_submerge > 0.002) {
+      // The sun is seen from below the surface: broken, dimmed, lighting the
+      // ground in slow bands.
+      vec2 drift = vec2((uv.x - u_vanish.x) * u_aspect, above);
+      float bands = sin(drift.x * 15.0 + u_swell + sin(drift.y * 21.0 - u_swell * 0.7) * 1.5)
+        * sin(drift.y * 26.0 - u_swell * 0.9 + sin(drift.x * 9.0 + u_swell * 0.5) * 1.3);
+      vec3 deep = colour * 0.42 + mix(u_mid, u_accent, 0.5) * pow(max(0.0, bands), 3.0) * (above < 0.0 ? 0.30 : 0.13);
+      colour = mix(colour, deep, u_submerge);
+    }
     outColor = vec4(colour, 1.0);
   }
 `;
@@ -703,12 +761,21 @@ function buildArchitectureInstances() {
     shears.push(...shear);
   };
   const span = MERIDIAN_TRAVEL_LENGTH + CORRIDOR_OVERSHOOT;
+  // Reflective pieces come first so the mirror pass can draw them alone: the
+  // frames and the lowest light band are what damp asphalt visibly returns.
+  let reflectiveCount = 0;
   const portal = (z, halfWidth, height, thickness, material, emissive, visibility) => {
     for (const side of [-1, 1]) {
       push([side * halfWidth, height / 2, z], [thickness, height, thickness], [ARCHITECTURE_SCROLL_RATE, visibility, material, emissive]);
     }
     push([0, height, z], [halfWidth * 2 + thickness, thickness, thickness], [ARCHITECTURE_SCROLL_RATE, visibility, material, emissive]);
   };
+  const lightBand = (side, band, z) => push(
+    [side * (8.9 + band * 2.0), 0.45 + band * 0.8, z - 1.0 - band * 1.4],
+    [0.16 + band * 0.07, 0.10 + band * 0.025, 18 + band * 3],
+    [ARCHITECTURE_SCROLL_RATE, 0.012 + band * 0.012, band === 0 ? 0 : band + 1, 0.98],
+    [side * (0.04 + band * 0.026), 0],
+  );
   for (let index = 0; index < ARCHITECTURE_PAIR_COUNT; index += 1) {
     const z = (index / ARCHITECTURE_PAIR_COUNT) * span;
     // One lit portal per station: the regular rhythm that makes both speed and
@@ -717,6 +784,11 @@ function buildArchitectureInstances() {
     // Every third station doubles the frame just behind it, in the secondary
     // tone, so the corridor reads as layered depth rather than a repeated sign.
     if (index % 3 === 0) portal(z - 3.4, 10.6, 8.6, 0.34, 3, 0.8, 0.06);
+    for (const side of [-1, 1]) lightBand(side, 0, z);
+  }
+  reflectiveCount = metas.length / 4;
+  for (let index = 0; index < ARCHITECTURE_PAIR_COUNT; index += 1) {
+    const z = (index / ARCHITECTURE_PAIR_COUNT) * span;
     // A dark soffit over alternate portals carries overhead parallax.
     if (index % 4 === 2) {
       push([0, 11.3, z - 4.2], [25.4, 0.16, 8.2], [ARCHITECTURE_SCROLL_RATE, 0.1, 1, 0.5]);
@@ -730,14 +802,7 @@ function buildArchitectureInstances() {
         [side * between(random, 0.0, 0.04), 0],
       );
       // Three solid longitudinal bands make motorway optical flow visible.
-      for (let band = 0; band < 3; band += 1) {
-        push(
-          [side * (8.9 + band * 2.0), 0.45 + band * 0.8, z - 1.0 - band * 1.4],
-          [0.16 + band * 0.07, 0.10 + band * 0.025, 18 + band * 3],
-          [ARCHITECTURE_SCROLL_RATE, 0.012 + band * 0.012, band === 0 ? 0 : band + 1, 0.98],
-          [side * (0.04 + band * 0.026), 0],
-        );
-      }
+      for (let band = 1; band < 3; band += 1) lightBand(side, band, z);
     }
     // Sparse outer blades, alternating sides, keep Meridian's folded character
     // at the periphery without cluttering the travel axis.
@@ -758,6 +823,7 @@ function buildArchitectureInstances() {
     rotations: new Float32Array(rotations),
     shears: new Float32Array(shears),
     count: metas.length / 4,
+    reflectiveCount,
   };
 }
 
@@ -836,6 +902,7 @@ export function createMeridianRenderer(canvas, initialPalette) {
     "u_viewProjection", "u_travelLength", "u_overshoot", "u_time", "u_swayAmplitude",
     "u_swayFrequency", "u_liftAmplitude", "u_rollAmplitude", "u_rollFrequency",
     "u_depthCompression", "u_peripheralStretch", "u_peripheralParallax", "u_roadCurve",
+    "u_submerge", "u_swell",
   ];
   const railUniforms = uniformsOf(gl, railProgram, [
     ...distortionUniforms, "u_mid", "u_light", "u_accent", "u_secondary",
@@ -848,9 +915,11 @@ export function createMeridianRenderer(canvas, initialPalette) {
   const architectureUniforms = uniformsOf(gl, architectureProgram, [
     ...distortionUniforms, "u_architectureFraction", "u_base", "u_mid", "u_light",
     "u_accent", "u_secondary", "u_fogDensity", "u_volumeGlow", "u_fogColor",
+    "u_mirror", "u_bass", "u_presence", "u_shimmer", "u_rings",
   ]);
   const backgroundUniforms = uniformsOf(gl, backgroundProgram, [
     "u_base", "u_mid", "u_light", "u_accent", "u_atmosphere", "u_flow", "u_aspect", "u_vanish", "u_sunScale", "u_bank",
+    "u_submerge", "u_swell",
   ]);
   const backgroundVao = gl.createVertexArray();
 
@@ -915,6 +984,9 @@ export function createMeridianRenderer(canvas, initialPalette) {
   let roadCurveSpring = { value: 0, velocity: 0 };
   let railScroll = 0;
   let visualResponse = null;
+  let rings = null;
+  let swell = 0;
+  let submerge = 0;
   // A recovered renderer may reuse a canvas whose backing size is already set.
   let width = Math.max(1, canvas.width);
   let height = Math.max(1, canvas.height);
@@ -931,6 +1003,8 @@ export function createMeridianRenderer(canvas, initialPalette) {
     gl.uniform1f(uniforms.u_rollAmplitude, field.rollAmplitude);
     gl.uniform1f(uniforms.u_rollFrequency, field.rollFrequency);
     gl.uniform1f(uniforms.u_roadCurve, field.roadCurve);
+    gl.uniform1f(uniforms.u_submerge, submerge);
+    gl.uniform1f(uniforms.u_swell, swell);
     gl.uniform1f(uniforms.u_depthCompression, lens.depthCompression);
     gl.uniform1f(uniforms.u_peripheralStretch, lens.peripheralStretch);
     gl.uniform1f(uniforms.u_peripheralParallax, lens.peripheralParallax);
@@ -956,7 +1030,7 @@ export function createMeridianRenderer(canvas, initialPalette) {
       gl.viewport(0, 0, width, height);
     },
 
-    render({ speedKmh, deltaSeconds, reducedMotion, effect, motionSample }) {
+    render({ speedKmh, deltaSeconds, reducedMotion, effect, motionSample, live = null }) {
       if (disposed) return;
       // The road bend is a continuous spring over coarse GPS heading, slightly
       // stronger than the shared target so the portals visibly swing away.
@@ -970,6 +1044,9 @@ export function createMeridianRenderer(canvas, initialPalette) {
         deltaSeconds,
       );
       const { speedKmh: speed, effectProfile } = visualResponse;
+      const submergeTarget = Math.max(live?.brake ?? 0, live ? 0 : effect === "UNDERWATER" ? 1 : 0);
+      submerge += (submergeTarget - submerge) * (1 - Math.exp(-Math.max(0, deltaSeconds) / 0.06));
+      if (!reducedMotion) swell += deltaSeconds * 2.2;
       const rate = speedToTimeRate(speed) * effectProfile.rateScale;
       timeOffset = advanceTimeOffset(timeOffset, rate, deltaSeconds);
       railScroll += rate * RAIL_SCROLL_RATE * Math.max(0, Math.min(deltaSeconds, 0.25)) * 60;
@@ -1039,6 +1116,8 @@ export function createMeridianRenderer(canvas, initialPalette) {
       gl.uniform2f(backgroundUniforms.u_vanish, vanish[0], vanish[1]);
       gl.uniform1f(backgroundUniforms.u_sunScale, 1 + effectProfile.atmosphereDelta * 0.4);
       gl.uniform1f(backgroundUniforms.u_bank, bank);
+      gl.uniform1f(backgroundUniforms.u_submerge, submerge);
+      gl.uniform1f(backgroundUniforms.u_swell, swell);
       gl.uniform1f(
         backgroundUniforms.u_atmosphere,
         Math.min(1, density.atmosphereFraction + effectProfile.atmosphereDelta),
@@ -1062,6 +1141,16 @@ export function createMeridianRenderer(canvas, initialPalette) {
       gl.uniform1f(architectureUniforms.u_fogDensity, 1.85 * effectProfile.fogScale);
       gl.uniform1f(architectureUniforms.u_volumeGlow, density.volumeGlow);
       gl.uniform3fv(architectureUniforms.u_fogColor, horizonTone);
+      rings = advanceApertureRings(rings, live, deltaSeconds, !reducedMotion);
+      gl.uniform2fv(architectureUniforms.u_rings, rings.rings.map((value, index) => (index % 2 ? value : value * 0.1)));
+      gl.uniform1f(architectureUniforms.u_bass, reducedMotion ? 0 : live?.bass ?? 0);
+      gl.uniform1f(architectureUniforms.u_presence, reducedMotion ? 0 : live?.presence ?? 0);
+      gl.uniform1f(architectureUniforms.u_shimmer, timeOffset * 6);
+      // Reflection first, then the corridor itself over a clean depth buffer.
+      gl.uniform1f(architectureUniforms.u_mirror, 1);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, cube.vertexCount, architecture.reflectiveCount);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniform1f(architectureUniforms.u_mirror, 0);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, cube.vertexCount, architecture.count);
 
       gl.depthMask(false);

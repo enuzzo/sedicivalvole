@@ -87,7 +87,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
   const fluxOutput = context.createGain();
   fluxOutput.gain.value = 1;
   const meter = context.createAnalyser();
-  meter.fftSize = 256;
+  meter.fftSize = 1024; // one display frame of sound, so no beat falls between two
   meter.smoothingTimeConstant = 0.55;
   const meterBuffer = new Float32Array(meter.fftSize);
   let meterState = { level: 0, rms: 0, peak: 0 };
@@ -716,6 +716,13 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
     },
 
     startCue() {},
+
+    /** The current output window for renderers; null while Flux is not heard. */
+    readOutputSamples() {
+      if (sourceMode !== "flux" || muted || context.state !== "running") return null;
+      meter.getFloatTimeDomainData(meterBuffer);
+      return { samples: meterBuffer, sampleRate: context.sampleRate };
+    },
 
     getLevel() {
       return measureOutput().level;

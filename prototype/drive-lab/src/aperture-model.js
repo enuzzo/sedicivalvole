@@ -105,6 +105,35 @@ export function aperturePixelRatio(devicePixelRatio, speedKmh, previousRatio = n
   return ratio;
 }
 
+/** Light rings alive at once: one per onset, each about a second long. */
+export const APERTURE_RING_COUNT = 3;
+const RING_LIFE_SECONDS = 1.1;
+const RING_START_DEPTH = 6.4;
+
+/**
+ * Each musical onset sends one ring of light from the dark end of the tunnel to
+ * the viewer, along the tiles themselves. `rings` holds depth and strength per
+ * ring, ready for the shader. It starts faded and well inside the walls, so the
+ * terminus stays a dark void.
+ */
+export function advanceApertureRings(state, signal, deltaSeconds, enabled = true) {
+  const seconds = Math.min(0.1, Math.max(0, Number(deltaSeconds) || 0));
+  const ages = (state?.ages ?? Array(APERTURE_RING_COUNT).fill(Infinity)).map((age) => age + seconds);
+  const count = signal?.beatCount ?? 0;
+  const seen = state?.beatCount ?? count;
+  if (enabled && count !== seen) {
+    ages.pop();
+    ages.unshift(0);
+  }
+  const rings = ages.flatMap((age) => {
+    const life = age / RING_LIFE_SECONDS;
+    if (!enabled || !(life < 1)) return [-9, 0];
+    // Constant travel in perspective depth reads as constant road speed.
+    return [RING_START_DEPTH * (1 - life) - 0.2, smoothstep(0, 0.16, life) * (1 - life * 0.45)];
+  });
+  return { ages, beatCount: count, rings };
+}
+
 /** What the shader draws at a given speed, for diagnostic overlays and QA. */
 export function apertureReadout(speedKmh) {
   const safeSpeed = Math.max(0, speedKmh);

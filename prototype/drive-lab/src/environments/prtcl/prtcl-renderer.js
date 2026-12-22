@@ -28,6 +28,7 @@ const VERTEX_SHADER = `#version 300 es
   uniform float u_depthScale;
   uniform float u_colourEnergy;
   uniform float u_pulse;
+  uniform float u_beat;
   uniform float u_brightness;
   uniform float u_spreadScale;
   uniform float u_underwater;
@@ -204,11 +205,14 @@ const VERTEX_SHADER = `#version 300 es
     float torsion = u_type == 0 ? sin(position.y * 1.8 + depthWeight * 2.1) * 0.28 : depthWeight * 0.42;
     viewPosition.x += u_roadCurve * (0.32 + torsion) * u_formScale;
     float perspectiveScale = 20.0 / max(0.35, -viewPosition.z);
-    float audioPulse = 1.0 + u_pulse * (0.06 + 0.08 * sin(u_time * 2.7 + index * 0.013));
+    float audioPulse = 1.0 + u_beat * (0.16 + 0.34 * smoothstep(0.55, 1.3, luminance)) + u_pulse * (0.06 + 0.08 * sin(u_time * 2.7 + index * 0.013));
     gl_PointSize = clamp(pointSize * u_pixelRatio * u_pointScale * perspectiveScale * audioPulse, 1.0, 12.0 * u_pixelRatio);
     gl_Position = u_projection * viewPosition;
     v_colour = colour;
-    v_luminance = luminance * u_brightness * mix(1.0, 0.86, u_underwater);
+    // Each onset travels outward through the form as a shell of light.
+    float reach = length(position) / max(0.001, u_formScale * u_spreadScale);
+    float shell = exp(-pow((reach - (1.0 - u_beat) * 3.4) * 2.2, 2.0)) * u_beat;
+    v_luminance = luminance * u_brightness * mix(1.0, 0.86, u_underwater) * (1.0 + shell * 1.5 + u_beat * 0.12);
     v_agent = agent;
     v_nativeBloom = u_type == 1 ? 0.0 : 1.0;
   }
@@ -364,6 +368,7 @@ export function createPrtclRenderer(canvas, initialPalette, initialTypeId = "fre
     depthScale: uniform("u_depthScale"),
     colourEnergy: uniform("u_colourEnergy"),
     pulse: uniform("u_pulse"),
+    beat: uniform("u_beat"),
     brightness: uniform("u_brightness"),
     spreadScale: uniform("u_spreadScale"),
     underwater: uniform("u_underwater"),
@@ -417,6 +422,7 @@ export function createPrtclRenderer(canvas, initialPalette, initialTypeId = "fre
     render({
       speedKmh,
       audioLevel,
+      beat = 0,
       effect,
       macroSnapshot = null,
       reducedMotion,
@@ -448,6 +454,7 @@ export function createPrtclRenderer(canvas, initialPalette, initialTypeId = "fre
       const profile = prtclMotionProfile({
         speedKmh,
         audioLevel,
+        beat,
         macroAmounts: macroState.value,
         reducedMotion,
       });
@@ -472,6 +479,7 @@ export function createPrtclRenderer(canvas, initialPalette, initialTypeId = "fre
       gl.uniform1f(uniforms.depthScale, profile.depthScale * multiplier("depthScale"));
       gl.uniform1f(uniforms.colourEnergy, profile.colourEnergy);
       gl.uniform1f(uniforms.pulse, profile.pulse);
+      gl.uniform1f(uniforms.beat, profile.accent);
       gl.uniform1f(uniforms.brightness, profile.brightness);
       gl.uniform1f(uniforms.spreadScale, profile.spreadScale);
       gl.uniform1f(uniforms.underwater, profile.underwater);

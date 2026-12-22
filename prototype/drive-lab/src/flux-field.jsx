@@ -11,6 +11,7 @@ import {
   apertureShaderControls,
   apertureSmoothing,
   apertureWall,
+  advanceApertureRings,
 } from "./aperture-model.js";
 
 export { APERTURE_TUNING, WALL_APPROACH_SPEED_KMH, apertureReadout, apertureWall };
@@ -33,14 +34,18 @@ const FRAGMENT_SHADER = `#version 300 es
   precision highp float;
 
   uniform float u_aspect;
+  uniform float u_pixel;
   uniform float u_velocity;
   uniform float u_wallSize;
   uniform float u_wallOpacity;
   uniform float u_terminalVelocity;
-  uniform float u_speedPulseMask;
   uniform float u_voidActive;
   uniform float u_flow;
   uniform float u_brake;
+  uniform float u_bass;
+  uniform float u_presence;
+  uniform float u_drift;
+  uniform vec2 u_rings[3];
   uniform float u_curve;
   uniform float u_bank;
   uniform float u_restRecolour;
@@ -58,7 +63,9 @@ const FRAGMENT_SHADER = `#version 300 es
     return fract(point.x * point.y);
   }
 
-  vec3 shadeGrid(vec2 gridPos, bool isSide) {
+  // "footprint" is the size of one pixel in tile units. Far tiles shrink below
+  // a pixel; fading their joints by it keeps the distance calm, not sparkling.
+  vec3 shadeGrid(vec2 gridPos, bool isSide, vec2 footprint, float light) {
     float transFract = isSide ? fract(gridPos.y) : fract(gridPos.x);
     float longFract = isSide ? fract(gridPos.x) : fract(gridPos.y);
     float transCell = isSide ? floor(gridPos.y) : floor(gridPos.x);
@@ -72,9 +79,17 @@ const FRAGMENT_SHADER = `#version 300 es
     float colorIndexB = floor(hash21(tileId + vec2(41.0, 13.0) + currentStep + 1.0) * 4.0);
     float transInset = mix(0.085, 0.44, u_terminalVelocity);
     float longInset = mix(mix(0.085, 0.02, u_velocity), 0.0, u_terminalVelocity);
-    float transMask = smoothstep(0.0, 0.02, min(transFract, 1.0 - transFract) - transInset);
-    float longMask = smoothstep(0.0, 0.02, min(longFract, 1.0 - longFract) - longInset);
+    vec2 pixel = isSide ? footprint.yx : footprint;
+    float transEdge = min(transFract, 1.0 - transFract) - transInset;
+    float longEdge = min(longFract, 1.0 - longFract) - longInset;
+    float transMask = smoothstep(-0.5 * pixel.x, max(0.02, pixel.x), transEdge);
+    float longMask = smoothstep(-0.5 * pixel.y, max(0.02, pixel.y), longEdge);
+    transMask = mix(transMask, 1.0 - 2.0 * transInset, smoothstep(0.5, 1.2, pixel.x));
+    longMask = mix(longMask, 1.0 - 2.0 * longInset, smoothstep(0.5, 1.2, pixel.y));
     float tileMask = transMask * longMask;
+    // A lit bevel just inside each joint: the tiles are plates with thickness.
+    float bevel = (1.0 - smoothstep(0.0, 0.05, min(transEdge, longEdge)))
+      * (1.0 - smoothstep(0.06, 0.3, max(pixel.x, pixel.y))) * (1.0 - u_terminalVelocity);
     vec3 darkPanel = mix(u_base, u_mid, 0.66);
     vec3 panelA = mix(mix(mix(darkPanel, u_mid, step(0.5, colorIndexA)), u_light, step(1.5, colorIndexA)), u_accent, step(2.5, colorIndexA));
     vec3 panelB = mix(mix(mix(darkPanel, u_mid, step(0.5, colorIndexB)), u_light, step(1.5, colorIndexB)), u_accent, step(2.5, colorIndexB));
@@ -84,8 +99,26 @@ const FRAGMENT_SHADER = `#version 300 es
     vec3 streakColor = mix(u_light, u_accent, step(0.45, streakHash));
     streakColor = mix(streakColor, u_mid, step(0.85, streakHash));
     panel = mix(panel, streakColor, u_terminalVelocity);
-    vec3 color = mix(u_base, panel, tileMask);
-    return mix(color, u_light, u_brake * tileMask * 0.08);
+    // Satin plates: a soft sheen across each face, steady while it travels.
+    panel *= 0.94 + 0.12 * (transFract * 0.6 + longFract * 0.4);
+    panel += mix(panel, u_light, 0.5) * bevel * 0.22;
+    // With music the plates rest a little darker, so the light has room to rise.
+    panel *= 1.0 - u_presence * 0.36;
+    // Light rings and bass reach some plates more than others, by their tone.
+    vec3 lit = mix(panel, mix(u_light, u_accent, 0.35), 0.4) * (0.55 + tone * 0.9);
+    panel += lit * light;
+    return mix(u_base, panel, tileMask);
+  }
+
+  float ringLight(float depth) {
+    float light = 0.0;
+    for (int ring = 0; ring < 3; ring += 1) {
+      float behind = depth - u_rings[ring].x;
+      // A crisp front with a tail that stays behind it, toward the void.
+      float front = behind < 0.0 ? exp(behind * 9.0) : exp(-behind * 3.2);
+      light += front * u_rings[ring].y;
+    }
+    return light;
   }
 
   vec3 shadeTunnel(vec2 uvNorm) {
@@ -103,11 +136,31 @@ const FRAGMENT_SHADER = `#version 300 es
     } else {
       gridPos = vec2(uvNorm.x * u_aspect * 3.5 / absY, sign(uvNorm.y) * (3.5 + depth - u_flow));
     }
-    vec3 color = shadeGrid(gridPos, isSide);
+    // The perspective is exact, so one pixel's footprint is too; derivatives
+    // would break along the four corners where the walls swap.
+    float pixel = u_pixel * (depth + 1.0);
+    vec2 footprint = isSide
+      ? vec2(pixel * (depth + 1.0) / u_aspect, pixel * 3.5)
+      : vec2(pixel * 3.5, pixel * (depth + 1.0));
+    float light = ringLight(depth) * (1.05 + u_velocity * 0.65) + u_bass * 0.16;
+    vec3 color = shadeGrid(gridPos, isSide, footprint, light);
+    // Air in the tunnel: plates lose light with distance before the void.
+    color = mix(u_base, color, mix(1.0, exp(-depth * 0.105), u_voidActive));
     float edge = smoothstep(1.25, 0.40, max(absX * 0.75, absY));
     color *= mix(1.0, 0.75 + edge * 0.35, u_velocity);
     float terminusVoid = smoothstep(0.12, 0.17, majorAxis);
     return color * mix(1.0, terminusVoid, u_voidActive);
+  }
+
+  // Water swallows light with distance and bends what is left into slow bands.
+  vec3 underwater(vec3 color, vec2 point) {
+    if (u_brake < 0.002) return color;
+    float reach = clamp(1.0 - max(abs(point.x), abs(point.y)), 0.0, 1.0);
+    float caustic = sin(point.x * 7.0 + u_drift * 1.6 + sin(point.y * 5.0 + u_drift) * 1.4)
+      * sin(point.y * 6.0 - u_drift * 1.3 + sin(point.x * 4.0 - u_drift * 0.8) * 1.6);
+    vec3 deep = mix(u_base, color * mix(vec3(1.0), u_mid + 0.35, 0.75), 0.62 - reach * 0.34);
+    deep += color * u_light * pow(max(0.0, caustic), 3.0) * 0.55 * (1.0 - reach);
+    return mix(color, deep, u_brake);
   }
 
   void main() {
@@ -123,23 +176,30 @@ const FRAGMENT_SHADER = `#version 300 es
     // The near field translates gently; the middle and far field bend further.
     float bendDepth = 1.0 - clamp(max(abs(uv_norm.x), abs(uv_norm.y)), 0.0, 1.0);
     uv_norm.x -= u_curve * (0.18 + 0.56 * bendDepth + 0.16 * bendDepth * bendDepth);
-    // UNDERWATER presses the corridor inward instead of adding an overlay.
-    uv_norm *= 1.0 + u_brake * 0.035;
+    // UNDERWATER: the corridor is pressed inward and seen through moving water.
+    // The swell is a refraction of the walls themselves, not an overlay, and it
+    // grows toward the viewer so the far end stays the fixed point.
+    float near = max(abs(uv_norm.x), abs(uv_norm.y));
+    uv_norm += u_brake * near * vec2(
+      sin(uv_norm.y * 5.2 + u_drift * 2.3) * 0.030 + sin(uv_norm.y * 11.0 - u_drift * 1.7) * 0.010,
+      sin(uv_norm.x * 4.4 - u_drift * 1.9) * 0.026
+    );
+    uv_norm *= 1.0 + u_brake * (0.16 + 0.05 * bendDepth);
 
+    vec2 wallPixel = vec2(u_pixel * 3.5 / u_wallSize);
     bool insideWall = max(abs(uv_norm.x), abs(uv_norm.y)) <= u_wallSize;
     if (insideWall && u_wallOpacity > 0.995) {
       vec2 wallGrid = vec2(uv_norm.x * u_aspect, uv_norm.y) * (3.5 / u_wallSize);
-      outColor = vec4(shadeGrid(wallGrid, false), 1.0);
+      vec3 wall = shadeGrid(wallGrid, false, wallPixel, u_bass * 0.6);
+      outColor = vec4(underwater(wall, uv_norm), 1.0);
       return;
     }
     vec3 color = shadeTunnel(uv_norm);
     if (insideWall && u_wallOpacity > 0.001) {
       vec2 wallGrid = vec2(uv_norm.x * u_aspect, uv_norm.y) * (3.5 / u_wallSize);
-      color = mix(color, shadeGrid(wallGrid, false), u_wallOpacity);
+      color = mix(color, shadeGrid(wallGrid, false, wallPixel, u_bass * 0.6), u_wallOpacity);
     }
-    float radius = length(vec2(uv_norm.x * 0.72, uv_norm.y));
-    color = mix(color, u_base, u_brake * 0.16);
-    outColor = vec4(color, 1.0);
+    outColor = vec4(underwater(color, uv_norm), 1.0);
   }
 `;
 
@@ -320,6 +380,7 @@ function startCanvasFallback(
 
 export function FluxField({
   getMotionSample,
+  getLiveSignal = null,
   pressure,
   speed,
   theme,
@@ -331,8 +392,8 @@ export function FluxField({
   onRuntimeError,
 }) {
   const canvasRef = useRef(null);
-  const valuesRef = useRef({ pressure, speed, theme, brake, effect, getMotionSample });
-  valuesRef.current = { pressure, speed, theme, brake, effect, getMotionSample };
+  const valuesRef = useRef({ pressure, speed, theme, brake, effect, getMotionSample, getLiveSignal });
+  valuesRef.current = { pressure, speed, theme, brake, effect, getMotionSample, getLiveSignal };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -393,7 +454,11 @@ export function FluxField({
       wallSize: gl.getUniformLocation(program, "u_wallSize"),
       wallOpacity: gl.getUniformLocation(program, "u_wallOpacity"),
       terminalVelocity: gl.getUniformLocation(program, "u_terminalVelocity"),
-      speedPulseMask: gl.getUniformLocation(program, "u_speedPulseMask"),
+      pixel: gl.getUniformLocation(program, "u_pixel"),
+      bass: gl.getUniformLocation(program, "u_bass"),
+      presence: gl.getUniformLocation(program, "u_presence"),
+      drift: gl.getUniformLocation(program, "u_drift"),
+      rings: gl.getUniformLocation(program, "u_rings"),
       voidActive: gl.getUniformLocation(program, "u_voidActive"),
       flow: gl.getUniformLocation(program, "u_flow"),
       curve: gl.getUniformLocation(program, "u_curve"),
@@ -411,6 +476,9 @@ export function FluxField({
     let flow = 0;
     let curveSpring = { value: 0, velocity: 0 };
     let pixelRatio = null;
+    let visualBrake = brake;
+    let drift = 0;
+    let rings = null;
     // The resting mosaic re-deals its colours on a slow discrete step. It only
     // advances while the vehicle is effectively stopped, so as soon as it moves
     // every tile's colour is fixed for as long as it stays in the scene.
@@ -488,13 +556,23 @@ export function FluxField({
         gl.uniform1f(uniforms.wallSize, shaderControls.wallSize);
         gl.uniform1f(uniforms.wallOpacity, shaderControls.wallOpacity);
         gl.uniform1f(uniforms.terminalVelocity, shaderControls.terminalVelocity);
-        gl.uniform1f(uniforms.speedPulseMask, shaderControls.speedPulseMask);
         gl.uniform1f(uniforms.voidActive, shaderControls.voidActive);
         gl.uniform1f(uniforms.flow, flow);
         curveSpring = advanceCurveSpring(curveSpring, apertureCurveTarget(valuesRef.current.getMotionSample?.(), currentSpeed, reducedMotion), deltaSeconds);
         gl.uniform1f(uniforms.curve, curveSpring.value);
         gl.uniform1f(uniforms.bank, reducedMotion ? 0 : curveSpring.value * APERTURE_BANK_PER_CURVE);
-        gl.uniform1f(uniforms.brake, valuesRef.current.brake);
+        const live = valuesRef.current.getLiveSignal?.();
+        // The detector already shapes braking; the renderer only hides its steps.
+        const brakeTarget = Math.max(live?.brake ?? 0, valuesRef.current.brake);
+        visualBrake += (brakeTarget - visualBrake) * (1 - Math.exp(-deltaSeconds / 0.05));
+        if (!reducedMotion) drift += deltaSeconds;
+        rings = advanceApertureRings(rings, live, deltaSeconds, !reducedMotion);
+        gl.uniform1f(uniforms.brake, visualBrake);
+        gl.uniform1f(uniforms.pixel, 2 / height);
+        gl.uniform1f(uniforms.drift, drift);
+        gl.uniform1f(uniforms.bass, reducedMotion ? 0 : live?.bass ?? 0);
+        gl.uniform1f(uniforms.presence, reducedMotion ? 0 : live?.presence ?? 0);
+        gl.uniform2fv(uniforms.rings, rings.rings);
         gl.uniform1f(uniforms.restRecolour, restSeconds);
         gl.uniform3fv(uniforms.base, palette.base);
         gl.uniform3fv(uniforms.mid, palette.mid);

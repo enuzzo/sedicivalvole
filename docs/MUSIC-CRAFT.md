@@ -1760,6 +1760,32 @@ braking fixture remains finite and non-silent (0.212 RMS, 0.839 peak). These are
 deterministic signal measurements, not a claim of physical cabin acceptance.
 Detailed evidence and limits: [September 23 audit](AUDIO-EFFECTS-AUDIT-2026-09-23.md).
 
+### 6.19 An effect is judged from the finger or the pedal, not from its curve
+
+Three separate delays made good effects feel weak (measured December 22, 2026,
+in headless Chromium on Linux; relative values, not a Tesla result):
+
+- **A pad waited for React.** The first audio parameter moved 116 ms after the
+  finger, because the control changed state and an effect hook wrote the audio.
+  The pad now writes the graph in its own pointer event (0.3 ms). Keep it so.
+- **Braking was smoothed three times.** Displayed speed, detector and score each
+  added a time constant, so a firm 3.6 m/s² stop became audible after 0.55 s and
+  a 1 Hz GPS never crossed the badge threshold at all. The detector now reads the
+  measured speed and its proven slope; only one attack constant follows it.
+  Smooth once, at the end that needs it. A speed that is smoothed for the eye is
+  poor evidence for the ear.
+- **The dry signal hid the wet one.** UNDERWATER at 100% still carried enough dry
+  highs to sound like a tone control. At full depth no dry path remains.
+
+Idle effect branches are unplugged, not muted: a muted filter still costs a
+render quantum. A reverb therefore starts from an empty room and builds up, which
+is correct, but its 90% time is long and must not be read as control latency.
+
+Visuals follow the same rule. A meter polled every 180 ms draws a kick after the
+kick. A renderer reads the output window inside its own frame (`live-signal.js`),
+counts onsets, and must leave headroom: a panel already at full white cannot show
+a beat.
+
 ## 7. Sources and material
 
 The product owner explicitly superseded the earlier no-inspection boundary for

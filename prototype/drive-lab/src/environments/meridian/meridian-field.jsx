@@ -175,6 +175,7 @@ function startCanvasFallback(canvas, valuesRef, onRenderer, onFrame, onRuntimeEr
 
 export function MeridianField({
   getMotionSample,
+  getLiveSignal = null,
   speed,
   theme,
   reducedMotion,
@@ -185,8 +186,8 @@ export function MeridianField({
 }) {
   const canvasRef = useRef(null);
   const rendererRef = useRef(null);
-  const valuesRef = useRef({ speed, reducedMotion, effect, palette: theme.palette, getMotionSample });
-  valuesRef.current = { speed, reducedMotion, effect, palette: theme.palette, getMotionSample };
+  const valuesRef = useRef({ speed, reducedMotion, effect, palette: theme.palette, getMotionSample, getLiveSignal });
+  valuesRef.current = { speed, reducedMotion, effect, palette: theme.palette, getMotionSample, getLiveSignal };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -241,6 +242,7 @@ export function MeridianField({
           reducedMotion: valuesRef.current.reducedMotion,
           effect: valuesRef.current.effect,
           motionSample: valuesRef.current.getMotionSample?.(),
+          live: valuesRef.current.getLiveSignal?.(),
         });
 
         onFrame(now, WEBGL_TARGET_FRAME_MS, "WebGL2", width, height);

@@ -1,5 +1,6 @@
-import { Component, useEffect, useMemo, useRef, useState } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ShaderGradient, ShaderGradientCanvas } from "@shadergradient/react";
+import { useFrame, useThree } from "@react-three/fiber";
 import {
   getShaderGradientStudy,
   shaderGradientPalette,
@@ -9,6 +10,44 @@ import {
   shaderGradientFieldOfView,
 } from "./studies.js";
 import { audioMacroAmount } from "../../response-mapping.js";
+
+/**
+ * Drives the upstream field between React renders.
+ *
+ * Handing road and music to the upstream component as props had two faults. Its
+ * shader multiplies the elapsed time by `uSpeed`, so a new speed moved the whole
+ * pattern at once, further the longer the session had run. And it builds a new
+ * material for every prop change, so each speed or level sample left one behind. The component now mounts with fixed props; this writes its own uniforms
+ * once per frame and integrates the phase, which can therefore only flow.
+ */
+function LiveGradientField({ study, readResponse, brightnessOf }) {
+  const scene = useThree((state) => state.scene);
+  const phaseRef = useRef(0);
+  const easedRef = useRef(null);
+  useFrame((_, deltaSeconds) => {
+    const seconds = Math.min(0.1, Math.max(0, deltaSeconds));
+    const target = readResponse();
+    const eased = easedRef.current ?? { ...target };
+    easedRef.current = eased;
+    const blend = 1 - Math.exp(-seconds / 0.16);
+    for (const key of ["uSpeed", "uStrength", "uDensity", "uFrequency", "brightness", "rotationZ"]) {
+      eased[key] += (target[key] - eased[key]) * blend;
+    }
+    phaseRef.current += eased.uSpeed * seconds;
+    const mesh = scene.getObjectByName("shadergradient-mesh");
+    const uniforms = mesh?.material?.userData;
+    if (!uniforms?.uTime) return;
+    uniforms.uTime.value = study.uSpeed > 0 ? phaseRef.current / study.uSpeed : 0;
+    uniforms.uNoiseStrength.value = eased.uStrength;
+    uniforms.uNoiseDensity.value = eased.uDensity;
+    uniforms.uFrequency.value = eased.uFrequency;
+    mesh.rotation.z = eased.rotationZ * Math.PI / 180;
+    for (const child of scene.children) {
+      if (child.isAmbientLight) child.intensity = brightnessOf(eased.brightness) * Math.PI;
+    }
+  });
+  return null;
+}
 
 function drawFallback(context, width, height, colors, response, speedKmh, elapsedSeconds) {
   const road = Math.min(1, Math.max(0, speedKmh / 130));
@@ -95,6 +134,7 @@ export default function ShaderGradientField({
   audioLevel = 0,
   musicMode = "play-road",
   macroSnapshot = null,
+  getLiveSignal = null,
   theme,
   reducedMotion,
   effect,
@@ -125,6 +165,26 @@ export default function ShaderGradientField({
     reducedMotion,
   }), [effect, reducedMotion, responseMode, responsiveAudioLevel, speed, study, underwaterAmount]);
   const pixelDensity = shaderGradientPixelDensity(effective.underwater, reducedMotion);
+  const liveRef = useRef(null);
+  liveRef.current = { speed, responsiveAudioLevel, responseMode, effect, underwaterAmount, reducedMotion, getLiveSignal };
+  const readResponse = useCallback(() => {
+    const values = liveRef.current;
+    const live = values.getLiveSignal?.();
+    return shaderGradientResponse(study, {
+      speedKmh: values.speed,
+      audioLevel: live && values.responseMode === "road-audio"
+        ? Math.min(1, live.level * 0.6 + live.beat * 0.5)
+        : values.responsiveAudioLevel,
+      responseMode: values.responseMode,
+      effect: values.effect,
+      underwaterAmount: live ? live.brake : values.underwaterAmount,
+      reducedMotion: values.reducedMotion,
+    });
+  }, [study]);
+  const brightnessOf = useCallback(
+    (brightness) => shaderGradientBrightness(study.id, theme, brightness),
+    [study.id, theme],
+  );
 
   useEffect(() => {
     const host = rootRef.current;
@@ -157,6 +217,51 @@ export default function ShaderGradientField({
     return () => cancelAnimationFrame(animationFrame);
   }, [study]);
 
+  // One element per study and palette: React never touches the field in between.
+  const field = useMemo(() => (
+    <ShaderGradient
+        control="props"
+        type={study.type}
+        shader={study.shader}
+        animate="off"
+        grain={study.grain}
+        grainBlending={study.grainBlending}
+        wireframe={study.wireframe}
+        color1={colors.color1}
+        color2={colors.color2}
+        color3={colors.color3}
+        uTime={study.uTime}
+        uSpeed={study.uSpeed}
+        uStrength={study.uStrength}
+        uDensity={study.uDensity}
+        uFrequency={study.uFrequency}
+        uAmplitude={study.uAmplitude}
+        range={study.range}
+        rangeStart={study.rangeStart}
+        rangeEnd={study.rangeEnd}
+        loop={study.loop}
+        loopDuration={study.loopDuration}
+        lightType="3d"
+        brightness={shaderGradientBrightness(study.id, theme, study.brightness)}
+        reflection={study.reflection}
+        positionX={study.positionX}
+        positionY={study.positionY}
+        positionZ={study.positionZ}
+        rotationX={study.rotationX}
+        rotationY={study.rotationY}
+        rotationZ={study.rotationZ}
+        cAzimuthAngle={study.cAzimuthAngle}
+        cPolarAngle={study.cPolarAngle}
+        cDistance={study.cDistance}
+        cameraZoom={study.cameraZoom}
+        smoothTime={study.smoothTime}
+        zoomOut={study.zoomOut}
+        toggleAxis={study.toggleAxis}
+        enableTransition={study.enableTransition}
+        enableCameraUpdate={false}
+      />
+  ), [colors, study, theme]);
+
   const fallback = (
     <ShaderGradientFallback
       study={study}
@@ -186,47 +291,8 @@ export default function ShaderGradientField({
           preserveDrawingBuffer={false}
           powerPreference="high-performance"
         >
-          <ShaderGradient
-            control="props"
-            type={study.type}
-            shader={study.shader}
-            animate={reducedMotion ? "off" : study.animate}
-            grain={study.grain}
-            grainBlending={study.grainBlending}
-            wireframe={study.wireframe}
-            color1={colors.color1}
-            color2={colors.color2}
-            color3={colors.color3}
-            uTime={study.uTime}
-            uSpeed={effective.uSpeed}
-            uStrength={effective.uStrength}
-            uDensity={effective.uDensity}
-            uFrequency={effective.uFrequency}
-            uAmplitude={study.uAmplitude}
-            range={study.range}
-            rangeStart={study.rangeStart}
-            rangeEnd={study.rangeEnd}
-            loop={study.loop}
-            loopDuration={study.loopDuration}
-            lightType="3d"
-            brightness={shaderGradientBrightness(study.id, theme, effective.brightness)}
-            reflection={study.reflection}
-            positionX={study.positionX}
-            positionY={study.positionY}
-            positionZ={study.positionZ}
-            rotationX={study.rotationX}
-            rotationY={study.rotationY}
-            rotationZ={effective.rotationZ}
-            cAzimuthAngle={study.cAzimuthAngle}
-            cPolarAngle={study.cPolarAngle}
-            cDistance={study.cDistance}
-            cameraZoom={study.cameraZoom}
-            smoothTime={study.smoothTime}
-            zoomOut={study.zoomOut}
-            toggleAxis={study.toggleAxis}
-            enableTransition={study.enableTransition}
-            enableCameraUpdate={false}
-          />
+          {field}
+          <LiveGradientField study={study} readResponse={readResponse} brightnessOf={brightnessOf} />
         </ShaderGradientCanvas>
       </ShaderGradientBoundary>
     </div>

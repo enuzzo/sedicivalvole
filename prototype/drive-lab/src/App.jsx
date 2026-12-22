@@ -6,6 +6,7 @@ import {DriveyCycleControl, PrtclCycleControl, ShaderGradientCycleControl} from 
 import {radarDisplayFix} from './environments/radar/radar-location.js';
 import { canAutoReload } from "./session/update-controller.js";
 import { positionUnusable, speedOnlyPlausible } from "./gps-speed-trust.js";
+import { createLiveSignal } from "./live-signal.js";
 import { useSessionMaintenance } from "./session/use-session-maintenance.js";
 import { useLaunchPreload } from "./use-launch-preload.js";
 import { preloadLaunchEngine, preloadLaunchVisual } from "./launch-preload.js";
@@ -982,6 +983,15 @@ export function App() {
     const speedEvidence = engineMotionRef.current.snapshot(performance.now());
     return speedEvidence.freshness === "fresh" ? gpsCurveTrackerRef.current.sample(performance.now()) : null;
   }, []);
+  // Read by renderers inside their own frame. Music reaches them only in Play the
+  // Road: under a Soundtrack recording the visuals stay with the road.
+  const [getLiveSignal] = useState(() => createLiveSignal({
+    readSamples: () => (experienceModeRef.current === "flux" && sessionMusicModeRef.current !== "soundtrack"
+      ? audioRef.current?.readOutputSamples() ?? null
+      : null),
+    readBrake: () => (QA_EFFECT === "UNDERWATER" ? 1 : audioRef.current?.getMacroSnapshot().values.underwater ?? 0),
+  }));
+  const getMeterLevel = useCallback(() => audioLevelRef.current, []);
   // Phone acceleration and gyroscope are intentionally no longer a road input.
   // Engine and audio response receive only the GPS speed derivative here.
   useEffect(() => { engineMotionRef.current.setPhoneMotionProvider(null); }, []);
@@ -1276,7 +1286,6 @@ export function App() {
   speedRef.current = speed;
   gpsStateRef.current = gpsState;
   accuracyRef.current = accuracy;
-  audioLevelRef.current = audioLevel;
   environmentIdRef.current = environmentId;
   prtclSettingsRef.current = prtclSettings;
   genreIdRef.current = genreId;
@@ -2106,7 +2115,10 @@ export function App() {
         const level = Math.round((experienceModeRef.current === "flux" && sessionMusicModeRef.current === "soundtrack"
           ? soundtrackRef.current?.getLevel() ?? 0
           : engine?.getLevel() ?? 0) * 100) / 100;
-        setAudioLevel(level);
+        audioLevelRef.current = level;
+        // Only the open diagnostics drawer prints the level. Visuals ask for it
+        // while they draw, so a playing score no longer re-renders the App.
+        if (drawerOpenRef.current) setAudioLevel(level);
         const snapshot = engine?.getMacroSnapshot() ?? createAudioMacroSnapshot({
           capturedAtMs: performance.now(),
         });
@@ -3982,6 +3994,7 @@ export function App() {
           ) : environment.renderer === "meridian" ? (
             <MeridianField
               getMotionSample={getGpsCurveMotion}
+              getLiveSignal={getLiveSignal}
               speed={speed}
               theme={theme}
               reducedMotion={reducedMotion}
@@ -4023,9 +4036,9 @@ export function App() {
             </Suspense>
           ) : environment.renderer === "drivey" ? (
             <DriveyField
+              getLiveSignal={getLiveSignal}
               speed={speed}
-              audioLevel={audioLevel}
-              macroSnapshot={audioMacros}
+              getAudioLevel={getMeterLevel}
               theme={theme}
               settings={driveySettings}
               reducedMotion={reducedMotion}
@@ -4037,9 +4050,8 @@ export function App() {
           ) : environment.renderer === "prtcl" ? (
             <PrtclField
               getMotionSample={getGpsCurveMotion}
+              getLiveSignal={getLiveSignal}
               speed={speed}
-              audioLevel={audioLevel}
-              macroSnapshot={audioMacros}
               theme={theme}
               settings={prtclSettings}
               reducedMotion={reducedMotion}
@@ -4053,9 +4065,8 @@ export function App() {
               <ShaderGradientField
                 studyId={environment.studyId}
                 speed={speed}
-                audioLevel={audioLevel}
+                getLiveSignal={getLiveSignal}
                 musicMode={musicMode}
-                macroSnapshot={audioMacros}
                 theme={theme}
                 reducedMotion={reducedMotion}
                 effect={activeEffect}
@@ -4067,11 +4078,12 @@ export function App() {
           ) : (
             <FluxField
               getMotionSample={getGpsCurveMotion}
+              getLiveSignal={getLiveSignal}
               pressure={aperturePressure}
               speed={speed}
               theme={theme}
               reducedMotion={reducedMotion}
-              brake={activeEffect === "UNDERWATER" ? 1 : brakeFlash}
+              brake={brakeFlash}
               effect={activeEffect}
               onRenderer={setRenderer}
               onFrame={recordRenderedFrame}
