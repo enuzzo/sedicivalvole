@@ -1786,6 +1786,31 @@ kick. A renderer reads the output window inside its own frame (`live-signal.js`)
 counts onsets, and must leave headroom: a panel already at full white cannot show
 a beat.
 
+### 6.20 Measure the score where the listener hears it, with the effect on
+
+December 22, 2026, `ebur128` on the real runtime graph in headless Chromium at a
+steady 115 km/h. These are measurements, not cabin acceptance.
+
+- **Scores.** FRACTURE read -15.8 LUFS, JUNCTION -21.5 and NIGHTSHIFT -23.5, so
+  a change of score sounded like losing the music. The shared sampled level moves
+  from `0.72` to `0.86` (+1.5 dB): halfway back, still under the unity level at
+  which NIGHTSHIFT was heard as too loud on the road (6.7). FRACTURE keeps its
+  `-16.8 LUFS` reference. Gaps are now 4.0 and 6.2 LU; closing them further needs
+  a listening decision in the car.
+- **Effects.** With one pad at full, PHASER peaked at +2 dBTP, UNDERWATER came up
+  5 LU on FRACTURE and 9.5 on NIGHTSHIFT, and REVERB dropped 8. An effect that
+  jumps in level is judged by its level. `LEVEL_TRIM_DB` now holds each of the
+  four within about 2.5 LU of the dry FRACTURE programme. The band effects are
+  left alone: removing energy is what they do.
+- **Limiter.** The old stage reached its gain in 0.1 ms and released at once, so
+  under a bass note the gain moved inside each cycle: 1.5% harmonic distortion at
+  45 Hz, 3 dB over the ceiling. The new one looks 2 ms ahead, slides, and holds
+  across half a cycle: below 0.001%, with an exact ceiling.
+- **Audio thread.** A per-sample tuple is 48,000 arrays a second. Removing them
+  and holding unchanged powers left the output bit-identical and took FRACTURE
+  from about 10-12% to 6-7% of one core of the test machine, with 45% fewer
+  garbage collections. Never return a fresh array from a `tick`.
+
 ## 7. Sources and material
 
 The product owner explicitly superseded the earlier no-inspection boundary for

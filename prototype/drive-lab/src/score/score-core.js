@@ -79,7 +79,7 @@ const RESTING_MASTER_GAIN = 0.552;
  * so the master applies restrained density compensation while leaving PARK's
  * absolute level unchanged.
  */
-const MOVING_MASTER_GAIN = 0.368;
+const MOVING_MASTER_GAIN = 0.374;
 
 /** FRACTURE-specific sample ceiling, with margin for inter-sample peaks. */
 const LIMITER_CEILING = 0.64;
@@ -249,6 +249,14 @@ export function createScoreCore({ sampleRate, score = SCORE, swing = 0.54 } = {}
     "clap",
   ];
   const auditionSamples = Object.fromEntries(AUDITIONABLE.map((id) => [id, 0]));
+  // Auditions belong to the preview. A drive never starts one, so the audio loop
+  // checks this single count instead of a table per voice and sample.
+  let auditionsRunning = 0;
+
+  function startAudition(voiceId) {
+    if (!(auditionSamples[voiceId] > 0)) auditionsRunning += 1;
+    auditionSamples[voiceId] = Math.round(sampleRate * auditionSeconds(voiceId));
+  }
 
   /** How long an audition holds a voice open, by voice. */
   function auditionSeconds(voiceId) {
@@ -260,14 +268,15 @@ export function createScoreCore({ sampleRate, score = SCORE, swing = 0.54 } = {}
 
   /** Consumes one sample of an audition and reports whether it is running. */
   function auditioning(voiceId) {
-    if (!(auditionSamples[voiceId] > 0)) return false;
+    if (auditionsRunning === 0 || !(auditionSamples[voiceId] > 0)) return false;
     auditionSamples[voiceId] -= 1;
+    if (auditionSamples[voiceId] <= 0) auditionsRunning -= 1;
     return true;
   }
 
   /** Lane level, lifted to full while that lane's voice is being auditioned. */
-  function levelOf(laneId) {
-    const scheduled = laneGain[laneId].next();
+  function levelOf(laneId, gain) {
+    const scheduled = gain.next();
     if (!auditioning(laneId)) return scheduled;
     // The production PARK field is intentionally much quieter than a moving
     // score. Its voice preview must still reveal the ordinary atmosphere patch
@@ -577,14 +586,14 @@ export function createScoreCore({ sampleRate, score = SCORE, swing = 0.54 } = {}
       const section = sectionAt(sectionIndex);
       if (drums[voiceId]) {
         drums[voiceId].trigger(score.kit[voiceId] ?? score.kit.snare);
-        auditionSamples[voiceId] = Math.round(sampleRate * auditionSeconds(voiceId));
+        startAudition(voiceId);
         return true;
       }
       if (voiceId === "atmosphere") {
         for (let index = 0; index < padVoices.length; index += 1) {
           padVoices[index].trigger(synthSettings.atmosphere, chord.bassMidi + 24 + chord.colour[index]);
         }
-        auditionSamples.atmosphere = Math.round(sampleRate * auditionSeconds("atmosphere"));
+        startAudition("atmosphere");
         return true;
       }
       if (!synths[voiceId]) return false;
@@ -594,7 +603,7 @@ export function createScoreCore({ sampleRate, score = SCORE, swing = 0.54 } = {}
           ? chord.bassMidi + 12
           : (voiceId === "response" ? section.response[0].midi : section.theme[0].midi);
       synths[voiceId].trigger(synthSettings[voiceId], midi);
-      auditionSamples[voiceId] = Math.round(sampleRate * auditionSeconds(voiceId));
+      startAudition(voiceId);
       return true;
     },
 
@@ -645,6 +654,15 @@ export function createScoreCore({ sampleRate, score = SCORE, swing = 0.54 } = {}
 
     /** Renders `frameCount` stereo frames into the supplied channel arrays. */
     process(left, right, frameCount) {
+      const {
+        kick: kickGain, snare: snareGain, breakDetail: breakGain, closedHat: hatGain,
+        openHat: openGain, sub: subGain, reese: reeseGain, riff: riffGain,
+        response: responseGain, atmosphere: atmosphereGain,
+      } = laneGain;
+      const {
+        ghost: ghostPan, breakDetail: breakPan, closedHat: hatPan, openHat: openPan,
+        clap: clapPan,
+      } = PAN;
       for (let frame = 0; frame < frameCount; frame += 1) {
         const event = clock.advance(arranger.committedTempo, sampleRate, swing);
         if (event) handleStep(event);
@@ -652,17 +670,17 @@ export function createScoreCore({ sampleRate, score = SCORE, swing = 0.54 } = {}
         // 1. Percussion. The kick and the backbeat hold the centre; the ghost
         //    field, the break detail and the hats are placed across the field,
         //    which is what makes the break read as a room rather than a line.
-        const kickSample = drums.kick.tick() * levelOf("kick");
-        const snareLevel = levelOf("snare");
+        const kickSample = drums.kick.tick() * levelOf("kick", kickGain);
+        const snareLevel = levelOf("snare", snareGain);
         const snareSample = drums.snare.tick() * snareLevel;
-        const breakLevel = levelOf("breakDetail");
+        const breakLevel = levelOf("breakDetail", breakGain);
         // The ghost and the clap ride the snare's level, so each needs its own
         // audition lift or the preview cannot demonstrate them at a standstill.
         const ghostLevel = auditioning("ghost") ? 1 : snareLevel;
         const clapLevel = auditioning("clap") ? 1 : snareLevel;
         const ghostSample = drums.ghost.tick() * ghostLevel * (0.72 + 0.5 * breakLevel);
-        const hatSample = drums.closedHat.tick() * levelOf("closedHat");
-        const openSample = drums.openHat.tick() * levelOf("openHat");
+        const hatSample = drums.closedHat.tick() * levelOf("closedHat", hatGain);
+        const openSample = drums.openHat.tick() * levelOf("openHat", openGain);
         const clapSample = drums.clap.tick() * 0.7 * clapLevel;
         const lowKickSample = lowDrums.kick.tick() * lowDrumLevel.kick;
         const lowGhostSample = lowDrums.ghost.tick() * lowDrumLevel.ghost;
@@ -674,47 +692,53 @@ export function createScoreCore({ sampleRate, score = SCORE, swing = 0.54 } = {}
         const drumCentre = drumSaturator.tick(kickSample + snareSample + lowKickSample);
         let percussionLeft = drumCentre;
         let percussionRight = drumCentre;
-        const placed = [
-          [ghostSample, PAN.ghost],
-          [ghostSample * breakLevel * 0.55, PAN.breakDetail],
-          [hatSample, PAN.closedHat],
-          [openSample, PAN.openHat],
-          [clapSample, PAN.clap],
-          [lowGhostSample, PAN.ghost],
-          [lowHatSample, PAN.closedHat],
-          [lowClapSample, PAN.clap],
-        ];
-        for (let index = 0; index < placed.length; index += 1) {
-          const [sample, pan] = placed[index];
-          percussionLeft += sample * pan[0];
-          percussionRight += sample * pan[1];
-        }
+        // Written out rather than looped over a table: this runs per sample, and
+        // nothing here may allocate.
+        const breakSample = ghostSample * breakLevel * 0.55;
+        percussionLeft += ghostSample * ghostPan[0];
+        percussionRight += ghostSample * ghostPan[1];
+        percussionLeft += breakSample * breakPan[0];
+        percussionRight += breakSample * breakPan[1];
+        percussionLeft += hatSample * hatPan[0];
+        percussionRight += hatSample * hatPan[1];
+        percussionLeft += openSample * openPan[0];
+        percussionRight += openSample * openPan[1];
+        percussionLeft += clapSample * clapPan[0];
+        percussionRight += clapSample * clapPan[1];
+        percussionLeft += lowGhostSample * ghostPan[0];
+        percussionRight += lowGhostSample * ghostPan[1];
+        percussionLeft += lowHatSample * hatPan[0];
+        percussionRight += lowHatSample * hatPan[1];
+        percussionLeft += lowClapSample * clapPan[0];
+        percussionRight += lowClapSample * clapPan[1];
 
         // 2. Bass, ducked by the kick. The duck is what makes the low end
         //    breathe with the beat instead of masking it.
         sidechain.tick(kickSample + lowKickSample);
         const duck = sidechain.duckGain(controls.duckDepth);
-        const subSample = synths.sub.tick(synthSettings.sub) * levelOf("sub");
+        const subSample = synths.sub.tick(synthSettings.sub) * levelOf("sub", subGain);
         // The reese is high-passed above the sub's own octave: the two share a
         // root, and without this separation they cancel as often as they add.
         const reeseSample = reeseHighPass.tick(
-          synths.reese.tick(synthSettings.reese) * levelOf("reese"),
+          synths.reese.tick(synthSettings.reese) * levelOf("reese", reeseGain),
         );
         const bassBus = (subSample + reeseSample) * duck;
 
         // 3. Melodic material. The pad goes through the chorus, so the harmony
         //    is the widest thing in the mix and the rhythm stays tight.
-        const riffSample = synths.riff.tick(synthSettings.riff) * levelOf("riff");
+        const riffSample = synths.riff.tick(synthSettings.riff) * levelOf("riff", riffGain);
         const responseSample = synths.response.tick(synthSettings.response)
-          * levelOf("response");
+          * levelOf("response", responseGain);
         let padStack = 0;
         for (let index = 0; index < padVoices.length; index += 1) {
           padStack += padVoices[index].tick(synthSettings.atmosphere);
         }
         // Four voices at one voice's level would be four times as loud, so the
         // stack is trimmed back to roughly the weight a single note carried.
-        const padSample = padStack * 0.42 * levelOf("atmosphere");
-        const [padLeft, padRight] = padChorus.tickStereo(padSample);
+        const padSample = padStack * 0.42 * levelOf("atmosphere", atmosphereGain);
+        const padFrame = padChorus.tickStereo(padSample);
+        const padLeft = padFrame[0];
+        const padRight = padFrame[1];
         parkAmbience.tick();
         const departureLeft = departureVoices[0].tick(departureSettings) * 0.32;
         const departureRight = departureVoices[1].tick(departureSettings) * 0.32;
@@ -727,16 +751,20 @@ export function createScoreCore({ sampleRate, score = SCORE, swing = 0.54 } = {}
         // 4. Sends. The delay carries the melodic lanes and the ghost field; the
         //    reverb carries everything with detail but nothing with weight.
         const sendLevel = controls.spatialDepth * 0.62;
-        const [delayLeft, delayRight] = delay.tickStereo(
+        const delayFrame = delay.tickStereo(
           (riffSample + ghostSample * 0.3) * sendLevel,
           (responseSample + padSample * 0.5 + openSample * 0.25) * sendLevel,
         );
+        const delayLeft = delayFrame[0];
+        const delayRight = delayFrame[1];
 
         const reverbSend = 0.24 + controls.spatialDepth * 0.5;
-        const [reverbLeft, reverbRight] = reverb.tickStereo(
+        const reverbFrame = reverb.tickStereo(
           (percussionLeft - drumCentre + snareSample * 0.5 + melodicLeft * 0.7) * reverbSend,
           (percussionRight - drumCentre + snareSample * 0.5 + melodicRight * 0.7) * reverbSend,
         );
+        const reverbLeft = reverbFrame[0];
+        const reverbRight = reverbFrame[1];
 
         // 5. Sum. Only the kick and the sub reach the bus with their low end
         //    intact, so the two octaves that carry weight stay uncontested.
@@ -748,13 +776,17 @@ export function createScoreCore({ sampleRate, score = SCORE, swing = 0.54 } = {}
           + bassBus + delayRight + reverbRight;
 
         // 6. Width opens with road demand, and never below the crossover.
-        const [wideLeft, wideRight] = width.tickStereo(
+        const wideFrame = width.tickStereo(
           busLeft, busRight, 1 + controls.spatialDepth * 0.5,
         );
+        const wideLeft = wideFrame[0];
+        const wideRight = wideFrame[1];
 
-        const [outLeft, outRight] = limiter.tickStereo(
+        const outFrame = limiter.tickStereo(
           wideLeft * masterGain, wideRight * masterGain,
         );
+        const outLeft = outFrame[0];
+        const outRight = outFrame[1];
 
         left[frame] = outLeft;
         right[frame] = outRight;

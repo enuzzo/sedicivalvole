@@ -8,21 +8,35 @@
 // Reuse basis:      Lobo's direct, unrestricted authorization, accepted by the
 //                   project maintainer. See docs/LICENSING.md.
 //
-// Ported: RampedParam, TubeSaturator (with its 2x oversampler), SidechainEnvelope,
-// LookaheadLimiter, and the musical delay subdivisions. Upstream's FDN reverb
-// and glue compressor are not ported; StereoReverb, StereoChorus, StereoWidth
+// Ported: RampedParam, TubeSaturator (with its 2x oversampler), SidechainEnvelope
+// and the musical delay subdivisions. Upstream's FDN reverb and glue compressor
+// are not ported; StereoReverb, StereoChorus, StereoWidth
 // and TempoDelay at the end of this file are original sedicivalvole code.
 //
 // Modifications for sedicivalvole:
 //   - translated from Rust to JavaScript classes;
-//   - the limiter's default threshold is lowered from 0.95 to 0.72, because the
-//     score has to stay conservatively below the vehicle's alert level rather
-//     than reach for loudness;
+//   - upstream's limiter is replaced by an original one with an exact ceiling
+//     and a held, sliding gain; its default threshold is 0.72 rather than 0.95,
+//     because the score has to stay conservatively below the vehicle's alert
+//     level rather than reach for loudness;
 //   - the delay is an original sedicivalvole line rather than a port of
 //     upstream's DelayEffect, but it uses upstream's `DelaySub::seconds` musical
 //     subdivisions so echo timing stays tied to the transport.
 
 const TAU = Math.PI * 2;
+
+/**
+ * Writes one stereo frame into the effect's own two-value buffer.
+ *
+ * A fresh pair per sample is 48,000 short-lived arrays a second per effect, and
+ * collecting them stops the audio thread. The frame is valid until the same
+ * effect's next tick.
+ */
+function stereo(frame, left, right) {
+  frame[0] = left;
+  frame[1] = right;
+  return frame;
+}
 
 /** Click-free parameter ramp. Every continuous control is written through one. */
 export class RampedParam {
@@ -77,6 +91,13 @@ export function subdivisionSeconds(subdivision, bpm) {
   return beat * (DELAY_SUBDIVISIONS[subdivision] ?? DELAY_SUBDIVISIONS.eighth);
 }
 
+const TUBE_NEGATIVE_NORM = Math.tanh(0.8);
+
+/** Harder on the positive half, which is where the even harmonics come from. */
+function tubeShape(s) {
+  return s >= 0 ? s / (1 + Math.abs(s)) : Math.tanh(s * 0.8) / TUBE_NEGATIVE_NORM;
+}
+
 /** 2x oversampler used by the saturator so the shaper's harmonics stay clean. */
 class Oversampler2x {
   constructor() {
@@ -84,10 +105,10 @@ class Oversampler2x {
     this.filterState = 0;
   }
 
-  tick(input, shape) {
+  tick(input, referenceLevel) {
     const midpoint = (this.previous + input) * 0.5;
-    const first = shape(midpoint);
-    const second = shape(input);
+    const first = tubeShape(midpoint) / referenceLevel;
+    const second = tubeShape(input) / referenceLevel;
     this.previous = input;
     // Simple averaging decimator.
     this.filterState = (first + second) * 0.5;
@@ -125,12 +146,7 @@ export class TubeSaturator {
     const x = (input + this.biasSmooth) * gain;
     const referenceLevel = gain > 1 ? gain / (1 + gain) : 1;
 
-    const compensated = this.oversampler.tick(x, (s) => {
-      const shaped = s >= 0
-        ? s / (1 + Math.abs(s))
-        : Math.tanh(s * 0.8) / Math.tanh(0.8);
-      return shaped / referenceLevel;
-    });
+    const compensated = this.oversampler.tick(x, referenceLevel);
 
     this.lowPassState += this.lowPassCoefficient * (compensated - this.lowPassState);
     const output = this.lowPassState - this.dcBlock;
@@ -166,59 +182,83 @@ export class SidechainEnvelope {
 /**
  * Lookahead limiter. The threshold is deliberately conservative: the score must
  * stay clearly below the vehicle's own alert sounds.
+ *
+ * Upstream's stage reached its gain in about 0.1 ms and let go at once, so under
+ * a sustained bass the gain moved inside each cycle and the bass came out bent.
+ * This one is original sedicivalvole code. It sees a peak `LOOKAHEAD_SECONDS`
+ * early, slides to the gain that peak needs, and holds it across half a cycle of
+ * the lowest note before releasing. A moving average of a held minimum can never
+ * be above the gain a delayed sample needs, so the ceiling is exact.
  */
+const LOOKAHEAD_SECONDS = 0.002;
+const PEAK_HOLD_SECONDS = 0.010;
+
 export class LookaheadLimiter {
   constructor(sampleRate, threshold = 0.72) {
-    this.length = Math.max(1, Math.trunc(sampleRate * 0.001));
+    this.frame = new Float64Array(2);
+    this.length = Math.max(1, Math.trunc(sampleRate * LOOKAHEAD_SECONDS));
     this.bufferLeft = new Float32Array(this.length);
     this.bufferRight = new Float32Array(this.length);
-    // Keep the window and `runningPeak` at the same precision. A Float32
-    // window rounded the stored peak away from the double used by JavaScript;
-    // when that sample left the lookahead window the equality check missed it,
-    // so gain reduction could remain latched for the rest of the drive.
-    this.magnitudes = new Float64Array(this.length);
+    this.gains = new Float64Array(this.length).fill(1);
+    this.gainSum = this.length;
     this.position = 0;
+    // Falling peaks inside the window, oldest first, so the maximum is read in
+    // constant time. Values stay doubles: a Float32 copy once missed its own
+    // peak on the way out and left the gain latched for the rest of a drive.
+    this.window = this.length + Math.trunc(sampleRate * PEAK_HOLD_SECONDS);
+    this.peaks = new Float64Array(this.window + 1);
+    this.peakAt = new Float64Array(this.window + 1);
+    this.head = 0;
+    this.count = 0;
+    this.now = 0;
     this.threshold = threshold;
+    this.held = 1;
     this.gain = 1;
-    this.attackCoefficient = Math.exp(-1 / (0.0001 * sampleRate));
-    this.releaseCoefficient = Math.exp(-1 / (0.05 * sampleRate));
+    this.releaseCoefficient = Math.exp(-1 / (0.06 * sampleRate));
     this.runningPeak = 0;
   }
 
   tickStereo(inputLeft, inputRight) {
     const magnitude = Math.max(Math.abs(inputLeft), Math.abs(inputRight));
-    const outgoing = this.magnitudes[this.position];
-
-    if (magnitude >= this.runningPeak) {
-      this.runningPeak = magnitude;
-    } else if (outgoing >= this.runningPeak - 1e-10) {
-      // The departing sample was the peak, so the window has to be rescanned.
-      let peak = magnitude;
-      for (let index = 0; index < this.length; index += 1) {
-        if (index !== this.position && this.magnitudes[index] > peak) {
-          peak = this.magnitudes[index];
-        }
-      }
-      this.runningPeak = peak;
+    const capacity = this.window + 1;
+    this.now += 1;
+    if (this.count > 0 && this.peakAt[this.head] <= this.now - this.window) {
+      this.head = (this.head + 1) % capacity;
+      this.count -= 1;
     }
+    while (this.count > 0
+      && this.peaks[(this.head + this.count - 1) % capacity] <= magnitude) {
+      this.count -= 1;
+    }
+    const tail = (this.head + this.count) % capacity;
+    this.peaks[tail] = magnitude;
+    this.peakAt[tail] = this.now;
+    this.count += 1;
+    this.runningPeak = this.peaks[this.head];
 
-    const targetGain = this.runningPeak > this.threshold
-      ? this.threshold / this.runningPeak
-      : 1;
-    const coefficient = targetGain < this.gain
-      ? this.attackCoefficient
-      : this.releaseCoefficient;
-    this.gain = coefficient * this.gain + (1 - coefficient) * targetGain;
+    const target = this.runningPeak > this.threshold ? this.threshold / this.runningPeak : 1;
+    this.held = target < this.held
+      ? target
+      : target + (this.held - target) * this.releaseCoefficient;
 
-    const outLeft = this.bufferLeft[this.position] * this.gain;
-    const outRight = this.bufferRight[this.position] * this.gain;
+    const at = this.position;
+    this.gainSum += this.held - this.gains[at];
+    this.gains[at] = this.held;
+    // The running sum gathers rounding over hours; one exact pass per turn of
+    // the window keeps it honest.
+    if (at === 0) {
+      let sum = 0;
+      for (let index = 0; index < this.length; index += 1) sum += this.gains[index];
+      this.gainSum = sum;
+    }
+    this.gain = this.gainSum / this.length;
 
-    this.bufferLeft[this.position] = inputLeft;
-    this.bufferRight[this.position] = inputRight;
-    this.magnitudes[this.position] = magnitude;
-    this.position = (this.position + 1) % this.length;
-
-    return [outLeft, outRight];
+    const left = this.bufferLeft[at] * this.gain;
+    const right = this.bufferRight[at] * this.gain;
+    this.bufferLeft[at] = inputLeft;
+    this.bufferRight[at] = inputRight;
+    this.position = (at + 1) % this.length;
+    return stereo(this.frame, left, right);
   }
 }
 
@@ -231,6 +271,7 @@ export class LookaheadLimiter {
  */
 export class TempoDelay {
   constructor(sampleRate, maximumSeconds = 2) {
+    this.frame = new Float64Array(2);
     this.sampleRate = sampleRate;
     this.size = Math.max(2, Math.trunc(sampleRate * maximumSeconds));
     this.bufferLeft = new Float32Array(this.size);
@@ -269,7 +310,7 @@ export class TempoDelay {
     this.bufferRight[this.writePosition] = inputRight + delayedLeft * this.feedback;
     this.writePosition = (this.writePosition + 1) % this.size;
 
-    return [delayedLeft, delayedRight];
+    return stereo(this.frame, delayedLeft, delayedRight);
   }
 }
 
@@ -321,6 +362,7 @@ class Allpass {
 
 export class StereoReverb {
   constructor(sampleRate) {
+    this.frame = new Float64Array(2);
     const scale = sampleRate / 44100;
     const at = (length, offset) => Math.max(1, Math.round((length + offset) * scale));
     this.combsLeft = REVERB_COMBS.map((length) => new DampedComb(at(length, 0)));
@@ -364,7 +406,7 @@ export class StereoReverb {
       left = this.allpassesLeft[index].tick(left);
       right = this.allpassesRight[index].tick(right);
     }
-    return [left, right];
+    return stereo(this.frame, left, right);
   }
 }
 
@@ -377,6 +419,7 @@ export class StereoReverb {
  */
 export class StereoChorus {
   constructor(sampleRate) {
+    this.frame = new Float64Array(2);
     this.sampleRate = sampleRate;
     this.size = Math.max(4, Math.trunc(sampleRate * 0.05));
     this.buffer = new Float32Array(this.size);
@@ -411,7 +454,7 @@ export class StereoChorus {
 
     this.buffer[this.writePosition] = input;
     this.writePosition = (this.writePosition + 1) % this.size;
-    return [left, right];
+    return stereo(this.frame, left, right);
   }
 }
 
@@ -423,6 +466,7 @@ export class StereoChorus {
  */
 export class StereoWidth {
   constructor(sampleRate, monoBelowHz = 140) {
+    this.frame = new Float64Array(2);
     this.coefficient = Math.exp(-TAU * monoBelowHz / sampleRate);
     this.sideLowState = 0;
   }
@@ -433,6 +477,6 @@ export class StereoWidth {
     this.sideLowState = this.coefficient * this.sideLowState + (1 - this.coefficient) * side;
     const sideHigh = side - this.sideLowState;
     const widened = sideHigh * width;
-    return [mid + widened, mid - widened];
+    return stereo(this.frame, mid + widened, mid - widened);
   }
 }

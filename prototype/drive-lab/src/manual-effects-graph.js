@@ -36,6 +36,21 @@ const stuntCurve = (value) => {
   return normalized * normalized * (3 - 2 * normalized);
 };
 
+// Loudness each effect adds or takes on its own, in dB: up to the pad's own hit
+// and beyond it. An effect must change the sound, not the volume: uncorrected,
+// PHASER clipped, UNDERWATER came up 5 LU and REVERB dropped 8. The three band
+// effects are left alone, because removing energy is what they do.
+const LEVEL_TRIM_DB = Object.freeze({
+  flanger: [-1, 0],
+  reverb: [2.2, 3.4],
+  underwater: [-4, -2.2],
+  phaser: [-4.6, 0],
+});
+const levelTrim = (id, shaped, stunt) => {
+  const trim = LEVEL_TRIM_DB[id];
+  return trim ? 10 ** ((trim[0] * shaped[id] + trim[1] * stunt[id]) / 20) : 1;
+};
+
 export function manualEffectParameters(values = {}) {
   const manual = normalizeManualEffects(values);
   const shaped = Object.freeze(Object.fromEntries(
@@ -77,6 +92,9 @@ export function manualEffectParameters(values = {}) {
     phaserFeedback: phaser * 0.48 + stunt.phaser * 0.12,
     bitcrushDry: Math.max(0, 1 - bitcrush * 0.92 - stunt.bitcrush * 0.08),
     bitcrushWet: bitcrush,
+    levelTrim: Object.freeze(Object.fromEntries(
+      MANUAL_EFFECT_IDS.map((id) => [id, levelTrim(id, shaped, stunt)]),
+    )),
     bitcrushLevels: Math.max(4, Math.round(64 - bitcrush * 56 - stunt.bitcrush * 4)),
     bitcrushToneHz: exponentialRange(16_000, 3_400, bitcrush) * (1 - stunt.bitcrush * 0.68),
     bassDriveDry: 1 - toneEngage(manual.bassDrive),
@@ -453,12 +471,14 @@ export function createManualEffectsGraph(context) {
         const seconds = fromRest ? ENGAGE_SECONDS : GLIDE_SECONDS;
         setParam(dry.gain, dryLevel(parameters), context, seconds);
         setParam(branch.wet.gain, wetLevel(parameters), context, seconds);
+        setParam(branch.sum.gain, parameters.levelTrim[id], context, seconds);
       } else {
         // The character holds while it fades; only the mix moves.
         if (id === "flanger") setParam(flangerFeedback.gain, 0, context, RELEASE_SECONDS);
         if (id === "phaser") setParam(phaserFeedback.gain, 0, context, RELEASE_SECONDS);
         setParam(dry.gain, 1, context, RELEASE_SECONDS);
         setParam(branch.wet.gain, 0, context, RELEASE_SECONDS);
+        setParam(branch.sum.gain, 1, context, RELEASE_SECONDS);
         unplug(branch);
       }
     }

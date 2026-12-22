@@ -336,6 +336,30 @@ test("the limiter holds the mix below its conservative ceiling", () => {
   assert.ok(peak > 0.3, "the limiter must not squash the mix to nothing");
 });
 
+test("the limiter keeps a loud bass note a clean sine at an exact ceiling", () => {
+  const limiter = new LookaheadLimiter(SAMPLE_RATE, 0.64);
+  const hertz = 45;
+  let sine = 0, cosine = 0, third = 0, thirdQuadrature = 0, peak = 0;
+  for (let index = 0; index < SAMPLE_RATE * 2; index += 1) {
+    const phase = 2 * Math.PI * hertz * index / SAMPLE_RATE;
+    const [left] = limiter.tickStereo(0.9 * Math.sin(phase), 0.9 * Math.sin(phase));
+    if (index < SAMPLE_RATE) continue;
+    sine += left * Math.sin(phase); cosine += left * Math.cos(phase);
+    third += left * Math.sin(3 * phase); thirdQuadrature += left * Math.cos(3 * phase);
+    peak = Math.max(peak, Math.abs(left));
+  }
+  const distortion = Math.hypot(third, thirdQuadrature) / Math.hypot(sine, cosine);
+  assert.ok(distortion < 0.0005, `third harmonic at ${(distortion * 100).toFixed(3)}%`);
+  assert.ok(peak <= 0.64 + 1e-6 && peak > 0.63, `ceiling at ${peak}`);
+});
+
+test("the stereo stages reuse one frame instead of allocating per sample", () => {
+  const limiter = new LookaheadLimiter(SAMPLE_RATE);
+  assert.equal(limiter.tickStereo(0.1, 0.1), limiter.tickStereo(0.2, 0.2));
+  const delay = new TempoDelay(SAMPLE_RATE);
+  assert.equal(delay.tickStereo(0.1, 0.1), delay.tickStereo(0.2, 0.2));
+});
+
 test("the limiter releases after a non-Float32 peak leaves its window", () => {
   const limiter = new LookaheadLimiter(SAMPLE_RATE);
   // This value is intentionally not exactly representable in Float32. Keeping

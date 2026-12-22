@@ -269,3 +269,13 @@ test("from rest the processors start in place and only the mix ramps", () => {
 test("the authored UNDERWATER hit leaves no untouched highs in the mix", () => {
   assert.equal(manualEffectParameters(authoredHits).manualUnderwaterDry, 0);
 });
+
+test("an effect changes the sound without jumping the volume, and rest is exact unity", () => {
+  assert.deepEqual(manualEffectParameters({}).levelTrim, allAt(1));
+  const full = manualEffectParameters(allAt(1)).levelTrim;
+  // The uncorrected phaser peaked at +2 dBTP and underwater rose 5 LU.
+  assert.ok(full.phaser < 0.7);
+  assert.ok(full.underwater < 0.6);
+  assert.ok(full.reverb > 1.6 && full.reverb < 2);
+  for (const id of ["bassDrive", "radioCut", "highCut"]) assert.equal(full[id], 1);
+});

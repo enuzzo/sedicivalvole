@@ -191,21 +191,23 @@ export class AdsrEnvelope {
   }
 }
 
-/** One Cytomic state-variable filter stage. */
+/** One Cytomic state-variable filter stage. Returns only the asked output. */
 class Svf {
   constructor() {
     this.ic1 = 0;
     this.ic2 = 0;
   }
 
-  tick(input, g, k) {
+  tick(input, g, k, filterType) {
     const v3 = input - this.ic2;
     const denominator = 1 / (1 + g * (g + k));
     const v1 = this.ic1 * denominator + v3 * (g * denominator);
     const v2 = this.ic2 + g * v1;
     this.ic1 = 2 * v1 - this.ic1;
     this.ic2 = 2 * v2 - this.ic2;
-    return [v2, input - k * v1 - v2, v1];
+    if (filterType === 0) return v2;
+    if (filterType === 1) return input - k * v1 - v2;
+    return filterType === 2 ? v1 : 0;
   }
 }
 
@@ -234,8 +236,8 @@ export class Filter24dB {
       this.cachedResonance = reso;
     }
 
-    const stageOne = this.first.tick(input, this.cachedG, this.cachedK)[filterType] ?? 0;
-    return this.second.tick(stageOne, this.cachedG, this.cachedK)[filterType] ?? 0;
+    const stageOne = this.first.tick(input, this.cachedG, this.cachedK, filterType);
+    return this.second.tick(stageOne, this.cachedG, this.cachedK, filterType);
   }
 }
 
@@ -256,6 +258,27 @@ export function synthParams(overrides = {}) {
 
 export const midiToHz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
+/**
+ * An exponential of a patch value that rarely moves. The voice evaluates its
+ * patch on every sample; recomputing the same power there was a large part of
+ * the score's cost on the audio thread.
+ */
+class HeldPower {
+  constructor(base) {
+    this.base = base;
+    this.exponent = NaN;
+    this.value = NaN;
+  }
+
+  of(exponent) {
+    if (exponent !== this.exponent) {
+      this.exponent = exponent;
+      this.value = this.base ** exponent;
+    }
+    return this.value;
+  }
+}
+
 export class SynthVoice {
   constructor(sampleRate) {
     this.sampleRate = sampleRate;
@@ -271,6 +294,10 @@ export class SynthVoice {
     this.noteFrequency = 220;
     this.currentFrequency = 220;
     this.glideCoefficient = 0;
+    this.osc1Ratio = new HeldPower(2);
+    this.osc2Ratio = new HeldPower(2);
+    this.osc2Cents = new HeldPower(2);
+    this.cutoffScale = new HeldPower(4000);
   }
 
   trigger(params, midiNote) {
@@ -314,14 +341,14 @@ export class SynthVoice {
     if (params.osc1Level > 0.001) {
       const semitones = params.osc1Tune * 48 - 24;
       mix += this.osc1.tick(
-        base * 2 ** (semitones / 12), params.osc1Waveform, params.osc1Pwm, this.noise1,
+        base * this.osc1Ratio.of(semitones / 12), params.osc1Waveform, params.osc1Pwm, this.noise1,
       ) * params.osc1Level;
     }
 
     if (params.osc2Level > 0.001) {
       const semitones = params.osc2Tune * 48 - 24;
       const cents = params.osc2Detune * 100 - 50;
-      const frequency = base * 2 ** (semitones / 12) * 2 ** (cents / 1200);
+      const frequency = base * this.osc2Ratio.of(semitones / 12) * this.osc2Cents.of(cents / 1200);
       mix += this.osc2.tick(
         frequency, params.osc2Waveform, params.osc2Pwm, this.noise2,
       ) * params.osc2Level;
@@ -335,7 +362,7 @@ export class SynthVoice {
       }
     }
 
-    const baseCutoff = 5 * 4000 ** params.filterCutoff;
+    const baseCutoff = 5 * this.cutoffScale.of(params.filterCutoff);
     const keyFollow = params.filterKeyFollow > 0.001
       ? (base - 261.6) * params.filterKeyFollow * 2
       : 0;

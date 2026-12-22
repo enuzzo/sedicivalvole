@@ -31,7 +31,7 @@ import {
 import { SAMPLED_SCORE_PERFORMANCE_LEVEL } from "../src/sampled-score-levels.js";
 
 test("sampled adaptive scores share one measured performance gain", async () => {
-  assert.equal(SAMPLED_SCORE_PERFORMANCE_LEVEL, 0.72);
+  assert.equal(SAMPLED_SCORE_PERFORMANCE_LEVEL, 0.86);
   const [nightshiftPlayer, junctionPlayer, analyzer, packageSource] = await Promise.all([
     readFile(new URL("../src/nightshift-player.js", import.meta.url), "utf8"),
     readFile(new URL("../src/junction-player.js", import.meta.url), "utf8"),
