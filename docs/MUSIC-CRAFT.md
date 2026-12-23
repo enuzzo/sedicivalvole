@@ -2107,3 +2107,40 @@ Keep Mono, Rosso and Touring unchanged: the owner explicitly praises these voice
 ## Rejected FMOD example timbre — September 9, 2026
 
 The owner describes the official granular truck demo as flute-like and rejects it. A technically interactive demonstration is not evidence of a convincing combustion timbre. Do not promote a middleware example as an Engine source merely because it supports continuous playback. This candidate and its planned acquisition are retired; Mono/Rosso/Touring remain the accepted listening reference.
+
+## Listening to Play the Road before rewriting it — December 23, 2026
+
+The three scores were rendered on one 96-second drive (`--drive listen`), matched
+in loudness, given neutral names and heard by Codex CLI. Each remark was then
+checked in the score or measured. Candidates, not defaults; the owner has not
+chosen yet. Code: `src/score/candidates/`; renders: `scripts/render-candidates.mjs`.
+
+**The three faults of today's scores.**
+
+1. The climb is a switch. FRACTURE's felt tempo is 85 at 15 km/h, 88 at 85 km/h
+   and 176 at 90. A range that is narrow until it doubles is not a climb.
+2. Harmony circles. FRACTURE has 40 chord slots but nine distinct chords, all
+   natural minor with no leading tone; pads move 5.2 semitones on average and in
+   parallel in 28 of 35 changes. JUNCTION and NIGHTSHIFT each loop one progression.
+3. At speed one drum pattern and one bass rhythm carry the whole form, so the ear
+   tires in the exact place where the drive is longest.
+
+**What the candidates taught.**
+
+- A tempo step is accepted when a written bar announces it and it lands on a
+  phrase start. The gears of plan B (84 to 172 BPM in six steps) were never heard
+  as a record played faster, unlike the continuous 110 to 174 slide in section 3.
+- One announcement repeated is a tic. A riser at every gear was the first complaint
+  of every listening. Now a riser is rationed (30 s), and fills and an emptied bar
+  share the rest.
+- Never empty a groove that has just landed. Two gears three seconds apart need a
+  fill; a breakdown there spends the energy the climb has just earned.
+- Braking through one low-pass over the whole mix sounds like a fault when it lasts
+  eight seconds. Drums and bass go under; the harmony only darkens.
+- A livelier bass line is not a heavier one. Listeners preferred the new line but
+  missed the old weight: below 70 Hz it was 5 dB down at 30 km/h. Measure the bands,
+  not only the loudness. After the correction about 3 dB remain.
+- Keep a control. Given two identical files the listener must report no difference;
+  otherwise that run is discarded.
+
+If the owner picks a wider range, section 3 and the tempo tests change with it.

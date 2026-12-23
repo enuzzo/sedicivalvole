@@ -606,3 +606,28 @@ overrun and cruise cut-outs are the same as v8; cruise fuel cuts and dips are 0.
 candidate stays finite, below full scale and within 2 dB; the shift push is
 audible, below 0.2 peak, over within a quarter of a second and absent at a
 steady throttle; a candidate note names both sources.
+
+**Blind listening by Codex, December 23.** Published against candidate on the same
+32 seconds, loudness matched, neutral names, both orders where noted. A pair of
+identical V8 files returned "no difference", so the method held. This is a second
+opinion, not owner acceptance: `combustion.v8` stays the default.
+
+| Engine | Rasp + Torque against published | Runs |
+| --- | --- | --- |
+| V8 Cross-plane | Published preferred: more irregular, more body; the candidate hums at 11-15 s | 2, both orders |
+| Flat-Six | Published preferred, same reason | 2, both orders |
+| Five Turbo | Published preferred; the candidate's upshifts were more continuous in one run | 2, both orders |
+| V10 | Published preferred for realism and upshifts; the candidate has more bite under load | 2, both orders |
+| V12 | Split: one vote each | 2, both orders |
+
+On the V8, Rasp alone lost its single run and Torque alone split two. On the V12
+neither was told apart from the published voice. The likely lead is that Rasp
+evens out the pulse irregularity that makes these engines believable; that is a
+listening hypothesis, not a measurement.
+
+Measured dip by candidate: V8 -4.6 dB with Torque and -2.6 with Rasp; V12 -3.8 and
+-2.5. Rasp is what fills the shift.
+
+Heard in published and candidate alike: overrun pops at 28-30 s on the V8 and Five
+Turbo read as dry digital ticks, and steady cruise is a static drone. The V12, which
+has no pops, drew no such remark.
