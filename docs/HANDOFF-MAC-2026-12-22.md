@@ -1,5 +1,10 @@
 # Handoff to the Mac — December 22, 2026
 
+> **Update, December 23.** The branch below is merged into `main` and removed;
+> `20261223-1434.c1b8b93` is [published](DEPLOY.md#immediate-response-and-steadier-scores--2026-12-23).
+> Listening, candidates and the two images of sections 3 to 5 are done and wait
+> for the owner's choice. Sections 7 and 8 are still open.
+
 The cloud session that wrote this has stopped writing. Continue from the owner's
 Mac, on branch `claude/laughing-hopper-ufw41r`. Speak Italian with the owner.
 This page holds what lived only in that conversation; numbers and reasons are in

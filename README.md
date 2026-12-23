@@ -156,7 +156,7 @@ at full level; fresh movement restores it. Automatic idle blips reach about
 
 ## What exists today
 
-**December 22, in the repository and not yet published.** Pads and braking are
+**December 22, published on December 23 as 20261223-1434.c1b8b93.** Pads and braking are
 heard and seen at once; Aperture, Meridian and PRTCL answer the beat; UNDERWATER
 bends and darkens the picture; the scores sit closer together in level and cost
 the audio thread less; three Engine candidates wait in the LAB. Numbers and open

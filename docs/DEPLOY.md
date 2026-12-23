@@ -119,6 +119,7 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 | Date | Record | Build |
 | --- | --- | --- |
+| 2026-12-23 14:42 | [Immediate response and steadier scores](#immediate-response-and-steadier-scores--2026-12-23) | `20261223-1434.c1b8b93` |
 | 2026-11-07 19:45 | [Combustion voices v8](#combustion-voices-v8--2026-11-07) | `20261107-1937.722ae72` |
 | 2026-11-07 18:50 | [Combustion voices v7](#combustion-voices-v7--2026-11-07) | `20261107-1840.dac5286` |
 | 2026-11-07 16:30 | [Combustion voices v6](#combustion-voices-v6--2026-11-07) | `20261107-1624.08196f2` |
@@ -344,6 +345,35 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 Earlier records, from [Night Instrument interface](archive/DEPLOY-HISTORY-2026-09-24.md#night-instrument-interface--2026-09-24)
 back, are kept verbatim in the archive.
+
+### Immediate response and steadier scores — 2026-12-23
+
+Canonical `20261223-1434.c1b8b93`, VERSION `0.0.0`, published from `main`. It carries
+the December 22 work: effect pads and braking that respond at once, visuals that
+answer the beat, steadier scores, effects and limiter, and three Engine
+candidates in the protected LAB. The Play the Road candidates of December 23 are
+in the repository but nothing in the app imports them; `combustion.v8` and the
+three scores stay the default.
+
+**Gates.** Built with `SEDICIVALVOLE_NO_LOCAL_ENV=1`. On the owner's Mac: tests
+1,229 of 1,229, with `_references/` present; visual 16/16; text fit 14/14;
+credits 189; package identity 841; no secrets in the unpublished commits.
+
+**Publication.** Read-only preflight passes with zero conflicted copies.
+Preserve-existing publication uploaded 47 files / 6,893,248 bytes, reused 833
+static files and all 29 recordings, and reported `ROOT_UPLOAD_ONLY`.
+
+**Canonical checks.** Bare and cache-busted roots are HTTP 200, proxy MISS,
+identical, with the build marker. Main JS/CSS and the score, combustion and
+procedural worklets match local SHA-256. Live 773 × 601, with automatic
+diagnostic sending paused in the checking browser: FRACTURE starts over Drivey.
+The app's built-in browser logs one failed script fetch and registers no service
+worker; a separate headless Chrome activates `session-cache.js` with no console
+error. `/lab/` answers 200. Postflight reports `remote_writes=NONE`. Rollback tag
+`pre-revamp-20261222` → `722ae72`.
+
+**Still open.** Everything in the car: pad delay and loudness, UNDERWATER in
+braking, score balance, and smoothness and heat after 20 minutes.
 
 ### Combustion voices v8 — 2026-11-07
 

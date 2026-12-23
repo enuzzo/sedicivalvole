@@ -11,16 +11,17 @@ the [DEPLOY release table](DEPLOY.md#release-table).
 ## Live release
 
 - Canonical [https://sedicivalvole.app/](https://sedicivalvole.app/): the last
-  recorded publication is **20261107-1937.722ae72** (November 7, combustion
-  voices v8), with its checks in
-  [DEPLOY](DEPLOY.md#combustion-voices-v8--2026-11-07). The Veduta real-car trial
-  of October 23 remains part of it.
-- **Not published:** the December 22 work on branch
-  `claude/laughing-hopper-ufw41r`: faster effects and braking, the beat in the
-  visuals, a cheaper and steadier score engine, and three Engine LAB candidates.
+  recorded publication is **20261223-1434.c1b8b93** (December 23: faster effects and
+  braking, the beat in the visuals, a cheaper and steadier score engine, and
+  three Engine LAB candidates), with its checks in
+  [DEPLOY](DEPLOY.md#immediate-response-and-steadier-scores--2026-12-23). The
+  Veduta real-car trial of October 23 remains part of it.
+- **In the repository, not in the app:** the Play the Road candidates (three
+  climbs of FRACTURE, plus NIGHTCAST and LOWTIDE), waiting for the owner's choice.
 - Rollback: `scripts/rollback-release.sh <tag-or-commit> [--publish]`, with the
   source tags `pre-night-instrument-20260924`, `pre-structural-20260924` and
-  `pre-engine-20260924`, plus `pre-veduta-20261023` at prior live `2928503`
+  `pre-engine-20260924`, `pre-revamp-20261222` at prior live `722ae72`, plus
+  `pre-veduta-20261023` at prior live `2928503`
   and `pre-veduta-loading-20261023` at `4969ee2`
   ([DEPLOY / Rollback](DEPLOY.md#rollback)).
 
@@ -126,7 +127,7 @@ the product remains experimental.
 
 | Gate | Command | What it proves |
 | --- | --- | --- |
-| Native tests | `npm test` in `prototype/drive-lab` | Models, audio graph, protocol, source contracts (1,203 cases on December 22; one of them needs the private `_references/` library) |
+| Native tests | `npm test` in `prototype/drive-lab` | Models, audio graph, protocol, source contracts (1,229 cases on December 23; one of them needs the private `_references/` library) |
 | Visual regression | `npm run qa:visual` | 16 frozen chrome screens at `773 × 601` and `390 × 844`, both appearances |
 | Response | `npm run qa:response` | Tap-to-sound and brake latency, frame pacing, score and FX cost, long-session memory |
 | Engine acoustics | `npm run qa:engine-acoustics` | Noise share, shift dips and cruise cut-outs, per voice and per LAB candidate |
