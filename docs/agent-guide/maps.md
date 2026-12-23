@@ -108,6 +108,23 @@ made the car choppy. Lamp icons use viewport rotation (their images are radially
 symmetric) so MapLibre does not re-project line-placed icons every frame. See
 [frame pacing after Lanterne](../VEDUTA-PERFORMANCE-2026-10-24.md).
 
+December 23 Anime art (refinement within the selected direction): Anime has its
+own houses, crowns, cast light and finish program; Manga and Watercolor keep the
+shared schematic geometry and shader, guarded by the golden hashes in
+`tests/veduta-build.test.mjs`. Inside the Anime frame the framebuffer **alpha is
+a mark, not opacity**: 0 is open sky, 0.4-1 is the light the ground receives.
+The transparent native `sky-color` and the alpha-only ground-light mesh write
+it and the finish consumes it, so do not add a translucent layer between them.
+The `atmosphere` object carries camera ray, light, water height, clouds and
+clock from the scenery layer to the finish; its colours key on medium, night and
+golden hour. The day sun is computed locally from the GPS point and the clock
+(no request, never reported); the night moon is illustrative. Clouds and ripples
+advance only on frames the journey already draws, never on their own timer, and
+stop under reduced motion: a parked view still submits no frames. MapLibre
+stands each building polygon on the terrain height of its mean vertex; drawn
+houses must use the same height or the native volume shows through. See
+[Anime art](../VEDUTA-ART-2026-12-23.md).
+
 ## Discover
 
 Discover is a separate passenger index and complete localized Wikipedia reader. It must not open, switch to or link back to ATLAS. Free-text search is global in the selected Wikipedia language, works without GPS and preserves Wikipedia relevance. Location/heading apply only to empty-search NEARBY / AHEAD / REGION scopes. Keep the language selector understandable without a visible LANGUAGE label and compact scope rows.
