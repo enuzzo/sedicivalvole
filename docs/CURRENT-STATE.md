@@ -59,6 +59,11 @@ refresh boundary, GPS pause/recovery, optional vehicles, keyboard/outside
 dismissal and phone options in both appearances. Artistic P1 findings remain
 open in [design QA](../design-qa.md); trial publication does not close physical
 endurance or final art acceptance.
+On branch `claude/veduta-anime-d8bfdf`, not published and awaiting the owner's
+choice, Anime gains a painted cloud sky, light that follows the hour with cast
+shadows, reflecting water, varied houses, denser crowns and a moonlit night.
+Manga and Watercolor keep their look. See
+[Anime art, December 23](VEDUTA-ART-2026-12-23.md).
 
 ## The product
 

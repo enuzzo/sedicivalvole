@@ -30,9 +30,14 @@ function installVedutaLamps(map) {
 export function installVedutaPatterns(map, medium) {
   const style = vedutaBaseStyle(medium), night = vedutaIsNight(medium);
   installVedutaLamps(map);
-  for (const kind of ['ground', 'water', 'foliage']) {
+  // Anime draws its water in the finish and separates woodland crowns from open meadow.
+  const kinds = style === 'Anime' ? ['ground', 'meadow', 'canopy'] : ['ground', 'water', 'foliage'], classes = { foliage: ['wood','forest','grass','park','recreation_ground','garden','meadow','scrub'],
+    meadow: ['grass','park','recreation_ground','garden','meadow','scrub','farmland'], canopy: ['wood','forest'] };
+  // Kinds that belong to another medium disappear with it.
+  for (const { id, layout } of map.getStyle().layers) if (/^veduta-(ground|water|foliage|meadow|canopy)-pigment-/.test(id) && !kinds.includes(id.split('-')[1]) && layout?.visibility !== 'none') map.setLayoutProperty(id, 'visibility', 'none');
+  for (const kind of kinds) {
     const id = vedutaImageId(`${kind}-pigment`, medium);
-    if (!map.hasImage(id)) addOnce(map, id, 128, data => paintPigment(data, 128, kind, style, night));
+    if (!map.hasImage(id)) addOnce(map, id, 128, data => (classes[kind] && kind !== 'foliage' ? paintBrush : paintPigment)(data, 128, kind, style, night));
     const sourceLayers = kind === 'water' ? ['water'] : ['landcover', 'landuse', 'park'];
     for (const sourceLayer of sourceLayers) {
       // Pinned MapLibre 6.7 keeps a tile's pattern atlas when fill-pattern or
@@ -42,7 +47,37 @@ export function installVedutaPatterns(map, medium) {
       for (const other of map.getStyle().layers) if (other.id.startsWith(prefix) && other.id !== layer && other.layout?.visibility !== 'none') map.setLayoutProperty(other.id, 'visibility', 'none');
       if (map.getLayer(layer)) { if (map.getLayoutProperty(layer, 'visibility') === 'none') map.setLayoutProperty(layer, 'visibility', 'visible'); }
       else map.addLayer({ id: layer, type: 'fill', source: 'openfreemap', 'source-layer': sourceLayer,
-        ...(kind === 'foliage' ? { filter: ['in',['get','class'],['literal',['wood','forest','grass','park','recreation_ground','garden','meadow','scrub']]] } : {}), paint: { 'fill-pattern': id } }, 'veduta-road-casing');
+        ...(classes[kind] ? { filter: ['in',['get','class'],['literal',classes[kind]]] } : {}), paint: { 'fill-pattern': id } }, 'veduta-road-casing');
+    }
+  }
+}
+
+/** Anime brush tiles: rounded crowns with a lit side for woodland, short leaning strokes for open grass. */
+function paintBrush(data, size, kind, style, night) {
+  const blend = (x, y, [r, g, b], alpha) => {
+    const i = ((y % size + size) % size * size + (x % size + size) % size) * 4, before = data[i + 3] / 255, after = alpha + before * (1 - alpha);
+    if (after <= 0) return;
+    [r, g, b].forEach((value, k) => { data[i + k] = Math.round((value * alpha + data[i + k] * before * (1 - alpha)) / after); }); data[i + 3] = Math.round(after * 255);
+  };
+  if (kind === 'canopy') {
+    const tones = night ? [[9, 24, 30], [18, 42, 44], [32, 62, 62]] : [[44, 112, 92], [84, 160, 92], [148, 200, 98]];
+    // Rows from far to near overlap like brush dabs, each with a dark skirt and a lit shoulder.
+    for (let row = 0; row < 11; row++) for (let column = 0; column < 10; column++) {
+      const key = row * 10 + column, r = 6.4 + vedutaHash(key, 3) * 3.4, cx = (column + (row % 2) * 0.5 + (vedutaHash(key, 7) - 0.5) * 0.5) * size / 10, cy = (row + (vedutaHash(key, 9) - 0.5) * 0.4) * size / 11;
+      for (let dy = -Math.ceil(r); dy <= r; dy++) for (let dx = -Math.ceil(r); dx <= r; dx++) {
+        const d = Math.hypot(dx, dy) + (vedutaHash(dx + cx | 0, dy + cy | 0) - 0.5) * 1.1; if (d > r) continue;
+        const lit = (-dx * 0.55 - dy * 0.83) / r;
+        blend(Math.round(cx + dx), Math.round(cy + dy), tones[lit > 0.36 ? 2 : lit > -0.28 ? 1 : 0], Math.min(1, r - d) * 0.86);
+      }
+    }
+    return;
+  }
+  const tones = night ? [[17, 40, 40], [30, 58, 52], [40, 66, 54]] : [[120, 178, 88], [176, 210, 112], [214, 218, 128]];
+  for (let stroke = 0; stroke < 150; stroke++) {
+    const seed = vedutaHash(stroke, 31), cx = vedutaHash(stroke, 7) * size, cy = vedutaHash(stroke, 11) * size, length = 4 + vedutaHash(stroke, 13) * 9, thick = 1 + vedutaHash(stroke, 17) * 1.6;
+    for (let i = -length; i <= length; i += 0.5) for (let j = -thick; j <= thick; j += 0.5) {
+      const taper = 1 - (i / length) ** 2; if (Math.abs(j) > thick * taper) continue;
+      blend(Math.round(cx + i), Math.round(cy + j + i * (seed - 0.5) * 0.3), tones[Math.floor(seed * 2.99)], 0.20);
     }
   }
 }
