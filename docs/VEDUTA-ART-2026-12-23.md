@@ -78,6 +78,11 @@ possible and is not separable from noise here.
 Zero frames submitted in 6s, day and night, before and after; also zero under
 reduced motion. Clouds and ripples move only while driving.
 
+### First scene
+
+Painting the cloud strip adds about 190ms of work once per view, spread over
+about 1,850 cooperative slices; the longest slice was 31.7ms on the loaded Mac.
+
 ### GPU
 
 Timer queries at DPR 4 were too noisy on the shared GPU to give a ratio. The
@@ -105,4 +110,5 @@ house buffers and the Anime program's single cloud upload. The whole suite and
 the credential-free build pass, except `junction-voicing-selection`, which reads
 the ignored `_references/` audio library that a separate worktree does not have.
 Matched before/after captures of the running app cover lake, city, mountain and
-coast by day and night, parked and moving, sunset and the phone viewport.
+coast by day and night parked, and the lake moving and at sunset. The phone
+viewport was inspected after the change only.
