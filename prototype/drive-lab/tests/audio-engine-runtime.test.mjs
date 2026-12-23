@@ -731,3 +731,38 @@ test("braking depth is sent once per change, not on every tick", async () => {
     engine.destroy();
   });
 });
+
+test("FRACTURE starts without waiting for its instruments, and they reach its processor by transfer", async () => {
+  const first = deferred();
+  await withFakeAudioEnvironment({ band: () => fakeBand(first.promise) }, async ({ createAudioEngine, context, bands }) => {
+    const engine = createAudioEngine();
+    assert.equal(await engine.setScore("fracture"), "fracture");
+    const [worklet] = context.worklets;
+    worklet.port.postMessage = (message, transfer) => worklet.port.messages.push({ ...message, transfer });
+    const side = new Int16Array(4);
+    bands[0].player("kick", { rate: 48000, zones: [{ midi: 60, takes: [{ left: side, right: side }] }] });
+    const sent = worklet.port.messages.at(-1);
+    assert.equal(sent.type, "INSTRUMENT");
+    assert.deepEqual(sent.transfer, [side.buffer]);
+    engine.destroy();
+    assert.equal(bands[0].disposed, 1);
+  });
+});
+
+test("a band worker that dies hands over to JUNCTION, and the next request gets a new band", async () => {
+  const junction = fakeJunction([undefined, undefined, undefined]);
+  await withFakeAudioEnvironment({ junction }, async ({ createAudioEngine, context, bands }) => {
+    const engine = createAudioEngine();
+    assert.equal(await engine.setScore("fracture"), "fracture");
+    bands[0].whenFailed(new Error("out of memory"));
+    await Promise.resolve();
+    assert.equal(engine.getState().requestedScoreId, "junction");
+    assert.match(engine.getState().scoreError, /out of memory/);
+    assert.equal(bands[0].disposed, 1);
+    void engine.setScore("fracture");
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    assert.equal(bands.length, 2);
+    assert.equal(context.worklets.length, 2);
+    engine.destroy();
+  });
+});
