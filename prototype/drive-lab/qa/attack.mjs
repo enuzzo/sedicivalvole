@@ -45,6 +45,8 @@ function prepare({ warp, preferences, appearance, gps }) {
     GL.prototype[`create${kind}`] = function (...args) { alive.gl[kind] = (alive.gl[kind] ?? 0) + 1; return create.apply(this, args); };
     GL.prototype[`delete${kind}`] = function (value) { if (value) alive.gl[kind]--; return remove.call(this, value); };
   }
+  const NativeContext = window.AudioContext; alive.sound = [];
+  window.AudioContext = class extends NativeContext { constructor(...args) { super(...args); alive.sound.push(this); } };
   const play = HTMLMediaElement.prototype.play; alive.media = [];
   HTMLMediaElement.prototype.play = function () { if (!alive.media.includes(this)) alive.media.push(this); return play.call(this); };
   // Iframe visuals report to the page that owns them. The frame's own timestamp tells frames apart.
@@ -220,6 +222,25 @@ const ATTACKS = {
     }
     return { broken: Object.values(rows).some(row => row.musicBackMs === null || row.mapBackMs === null || row.errors.length), ...rows };
   },
+  /** A phone call or another app takes the sound away; nobody touches the screen. A pause asked for must stay a pause. */
+  async 'audio-taken-away'() {
+    const rows = {}, state = page => page.evaluate(() => window.qaAlive.sound.map(item => item.state).join());
+    for (const [name, choice] of [['road', { music: 'Play the Road' }], ['soundtrack', { music: 'Soundtrack' }], ['engine', { engine: true }]]) {
+      const { page, context, errors } = await open({ gps: { speed: 20 }, before: page => soundtrack(page) });
+      await launch(page, choice); await until(() => state(page), value => value.includes('running'), 15000);
+      await page.evaluate(() => Promise.all(window.qaAlive.sound.filter(item => item.state === 'running').map(item => item.suspend())));
+      const { ms, value } = await until(() => state(page), text => text.includes('running'), 14000);
+      rows[name] = { backMs: ms, state: value, errors: [...new Set(errors)] };
+      if (name === 'road') {
+        const transport = page.locator('.persistent-transport button', { hasText: /pause/i }).or(page.locator('.persistent-transport button[aria-label*="ause" i]')).first();
+        await page.keyboard.press('Tab'); rows.pausePressed = await transport.press('Enter', { timeout: 4000 }).then(() => true, () => false); await page.waitForTimeout(6000); rows.pauseHeld = !(await state(page)).includes('running');
+        for (const mode of ['engine', 'music']) { await page.keyboard.press('Tab'); await page.locator('.mode-selector button', { hasText: new RegExp(mode, 'i') }).press('Enter'); await page.waitForTimeout(1200); }
+        rows.afterModes = { state: await state(page), label: await page.evaluate(() => /PAUSED/.test(document.body.innerText)) }; await shot(page, 'paused-then-modes');
+      }
+      await context.close();
+    }
+    return { broken: ['road', 'soundtrack', 'engine'].some(name => rows[name].backMs === null || rows[name].errors.length) || !rows.pauseHeld || (rows.afterModes.label && rows.afterModes.state.includes('running')), ...rows };
+  },
   /** A panel opened in a tunnel: its code cannot be fetched. The drive must go on, and the panel must work later. */
   async 'panel-on-dead-network'() {
     const { page, context, errors } = await open({ gps: { speed: 20 } }); let down = true;
@@ -232,6 +253,29 @@ const ATTACKS = {
     if (appAlive) { await page.getByRole('button', { name: 'Try again' }).press('Enter', { timeout: 3000 }).catch(() => {}); worksLater = await page.locator('.stats-headlines').waitFor({ timeout: 6000 }).then(() => true, () => false); }
     await context.close();
     return { broken: !appAlive || !worksLater, appAlive, worksLater, errors: [...new Set(errors)] };
+  },
+  /** One simulated hour: curves, stops, lost fixes, a tab hidden and shown. What the page keeps alive must stop growing. */
+  async soak() {
+    const visuals = (option('visual', '') || 'Veduta').split(','), minutes = Number(option('minutes', 60)), step = 10, WARP = 12;
+    const session = await open({ warp: WARP, gps: { speed: 20, latitude: 46.0037, longitude: 8.9511, heading: 20 }, before: page => page.addInitScript(() => { let hidden = false; window.qaHide = value => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); }; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => hidden ? 'hidden' : 'visible' }); Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden }); }) });
+    const { page, context, errors } = session; await soundtrack(page);
+    await launch(page, { music: option('music', 'Play the Road'), visual: visuals[0] }); await page.waitForTimeout(8000);
+    const rest = async () => { await choose(page, visuals[0]); await car(page, { speed: 0, turn: 0 }); await page.waitForTimeout(3000); return counts(session); };
+    const samples = [{ minute: 0, ...await rest() }], pause = simulated => page.waitForTimeout(simulated * 1000 / WARP);
+    for (let minute = step; minute <= minutes; minute += step) {
+      for (let i = 0; i < step; i++) {
+        if (visuals.length > 1) await choose(page, visuals[i % visuals.length]);
+        await car(page, { speed: [8, 14, 22, 33, 0][i % 5], turn: [2, -3, 0, 1, 0][i % 5], on: true }); await pause(35);
+        if (i % 5 === 3) { await car(page, { on: false }); await pause(10); await car(page, { on: true }); }
+        if (i % 5 === 4) { await page.evaluate(() => window.qaHide(true)); await pause(10); await page.evaluate(() => window.qaHide(false)); }
+        await pause(15);
+      }
+      samples.push({ minute, ...await rest() }); console.log(JSON.stringify(samples.at(-1)));
+    }
+    await shot(page, `soak-${visuals.join('-')}`); await car(page, { speed: 22 }); await page.waitForTimeout(1500); const drawn = await page.evaluate(drawnWithin, 700);
+    await context.close();
+    const middle = samples[Math.ceil(samples.length / 2)] ?? samples[0], last = samples.at(-1), grows = key => last[key] > middle[key] * 1.15 + 3;
+    return { broken: errors.length > 0 || drawn < 3 || ['heapMB', 'audioNodes', 'nodes', 'listeners', 'intervals', 'workers', 'contexts'].some(grows), drawn, growing: ['heapMB', 'audioNodes', 'nodes', 'listeners', 'intervals', 'workers', 'contexts'].filter(grows), samples, errors: [...new Set(errors)] };
   },
   /** Impatient passenger: visual, music, engine, appearance and palette switched faster than they can load. */
   async 'impatient-switching'() {

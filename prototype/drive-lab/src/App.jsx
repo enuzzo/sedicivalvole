@@ -1,5 +1,6 @@
 import { MANUAL_EFFECT_CONTROLS as SOUNDTRACK_MANUAL_CONTROLS } from "./manual-effects-controls.js";
 import { createSoundtrackRecovery } from "./soundtrack/recovery.js";
+import { keepAudioRunning } from "./audio-revival.js";
 import { onConnectionReturn, suspectConnection } from "./connection-watch.js";
 import { ContextualControlsContext } from "./contextual-controls.jsx";
 import { CacheResetControl } from "./session/cache-reset-control.jsx";
@@ -1349,6 +1350,7 @@ export function App() {
       if (nextMuted) soundtrackRef.current?.pause();
       else await soundtrackRef.current?.resume();
     } else if (!nextMuted) {
+      setPlayRoadPaused(false);
       await audioRef.current?.resume();
     }
     showControlNotice("VOLUME", !nextMuted);
@@ -2279,6 +2281,8 @@ export function App() {
     engineMotionRef.current.reset("experience-changed");
     geaps.runtimeRef.current?.setEnabled(false);
     setExperienceMode(nextMode);
+    // Both modes share one context, and it runs again from here.
+    setPlayRoadPaused(false);
     setEnvironmentPickerOpen(false); setSoundtrackPanelOpen(false); setManualEffectsDeckOpen(false);
     audioRef.current?.setSourceMode(nextMode);
     audioRef.current?.resume().catch(() => {});
@@ -2306,6 +2310,7 @@ export function App() {
     const scoreRevision = ++scoreSelectionRevisionRef.current;
     sessionMusicModeRef.current = nextMode;
     setMusicMode(nextMode);
+    setPlayRoadPaused(false);
     setMusicModeLoading(nextMode);
     logDiagnosticEvent("music.mode.changed", { musicMode: nextMode });
 
@@ -2364,6 +2369,15 @@ export function App() {
     setMusicModeLoading(null);
     logDiagnosticEvent("music.mode.ready", { musicMode: nextMode });
   }, [logDiagnosticEvent, prepareSoundtrack, soundtrackController]);
+
+  useEffect(() => {
+    const context = audioRef.current?.context;
+    if (phase !== "running" || !context) return undefined;
+    return keepAudioRunning(context, {
+      wanted: () => !playRoadPausedRef.current,
+      onRevived: (attempts) => logDiagnosticEvent("audio.context-revived", { attempts }),
+    });
+  }, [logDiagnosticEvent, phase]);
 
   const [soundtrackRecovery, setSoundtrackRecovery] = useState("idle");
   useEffect(() => {
@@ -2734,8 +2748,10 @@ export function App() {
       await context.resume();
       setPlayRoadPaused(false);
     } else {
-      await context.suspend();
+      // Before the context stops, so that nothing mistakes this for a lost one.
+      playRoadPausedRef.current = true;
       setPlayRoadPaused(true);
+      await context.suspend();
     }
     logDiagnosticEvent("media.action.completed", {
       actionId,
