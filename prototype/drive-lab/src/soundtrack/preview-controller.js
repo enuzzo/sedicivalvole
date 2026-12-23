@@ -748,10 +748,13 @@ export function createSoundtrackPreviewController({
     retry: ({ stalled = false } = {}) => {
       if (!playbackWanted) return Promise.resolve(snapshot());
       if (status === "prepared") return resume();
-      if (stalled && queueState) {
+      // A player that failed refuses play() for ever and requests nothing: only
+      // a new one asks the network again. The tracks prepared next fail with it.
+      const failed = Object.values(mediaSnapshot?.roles ?? {}).filter((media) => media?.state === "error").map((media) => media.key);
+      const currentKey = queueState?.slots?.current?.key;
+      if (queueState && (stalled || failed.includes(currentKey))) {
         mediaSnapshot = deck.pauseExcept([]);
-        const key = queueState.slots.current?.key;
-        if (key) deck.discardKeys([key]);
+        deck.discardKeys([...failed, currentKey].filter(Boolean));
         mediaSnapshot = deck.syncQueue(queueState);
         return resume();
       }

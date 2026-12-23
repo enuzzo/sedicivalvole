@@ -1366,3 +1366,40 @@ test('deferred START resumes a prepared queue without fetching a replacement', a
     assert.equal(calls, 1);
   } finally { controller.destroy(); }
 });
+
+test("after a dead zone retry replaces the players that failed instead of pressing play on them", async () => {
+  let online = true;
+  const created = [];
+  const controller = createSoundtrackPreviewController({
+    fetchImpl: catalogFetch,
+    mediaFactory: (entry) => {
+      const media = new FakeMedia();
+      const play = media.play.bind(media);
+      media.key = entry.key;
+      if (!online) media.error = { code: 4 };
+      // A media element that failed keeps refusing until it is given a new load.
+      media.play = async () => {
+        if (!online) media.error = { code: 4 };
+        if (media.error) throw Object.assign(new Error("no source"), { name: "NotSupportedError" });
+        return play();
+      };
+      created.push(media);
+      return media;
+    },
+  });
+  // START plays a track the intro already prepared.
+  await controller.load({ nowMs: 0 });
+  await controller.resume();
+  assert.equal(controller.getSnapshot().status, "playing");
+  online = false;
+  for (const media of created) media.error = media.paused ? { code: 4 } : null;
+  const heard = created.find((media) => !media.paused);
+  heard.ended = true; heard.paused = true; heard.emit("ended");
+  await flushMediaTasks(); await flushMediaTasks();
+  for (let attempt = 0; attempt < 3; attempt += 1) await controller.retry({ stalled: controller.getSnapshot().status === "playing" });
+  assert.notEqual(controller.getSnapshot().status, "playing");
+  online = true;
+  const back = await controller.retry({ stalled: controller.getSnapshot().status === "playing" });
+  assert.equal(back.status, "playing");
+  controller.destroy();
+});
