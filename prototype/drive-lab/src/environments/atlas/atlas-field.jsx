@@ -1,4 +1,5 @@
 import { ContextualRail, useContextualControls } from "../../contextual-controls.jsx";
+import { CONTEXT_RESTORE_GRACE_MS, watchContextLoss } from "../../context-loss.js";
 import { AtlasCameraControls } from "./atlas-camera-controls.jsx";
 import AtlasPlaces from "./atlas-places.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -129,6 +130,7 @@ export default function AtlasField({
     let frame = 0;
     let loadTimeout = null;
     let interactionCleanup = () => {};
+    let stopContextWatch = null;
     let resourceFailure = false, reloadFailedResources = () => {};
     setRoadName(null);
     if (!hostRef.current || !effectivePosition) {
@@ -177,6 +179,9 @@ export default function AtlasField({
         onRenderer("Atlas unavailable");
         onRuntimeError?.(error instanceof Error ? error : new Error(String(error)));
       };
+      // MapLibre rebuilds itself when the browser gives the context back; if it never does, the map stays black.
+      stopContextWatch = watchContextLoss(map.getCanvas(), () => fail(new Error("Atlas WebGL context lost")),
+        { graceMs: CONTEXT_RESTORE_GRACE_MS });
       let mapReady = false;
       loadTimeout = setTimeout(() => fail(new Error("Atlas map loading timed out")), 45000);
       map.addControl(new maplibregl.AttributionControl({ compact: false }), "bottom-left");
@@ -432,6 +437,7 @@ export default function AtlasField({
       clearTimeout(loadTimeout);
       cancelAnimationFrame(frame);
       interactionCleanup();
+      stopContextWatch?.();
       window.removeEventListener("online", reloadFailedResources);
       mapRef.current?.remove();
       mapRef.current = null;

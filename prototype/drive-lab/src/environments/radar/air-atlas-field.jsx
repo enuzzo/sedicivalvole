@@ -1,3 +1,4 @@
+import {CONTEXT_RESTORE_GRACE_MS,watchContextLoss} from '../../context-loss.js';
 import { ContextualRail, useContextualControls } from "../../contextual-controls.jsx";
 import {radarViewportQuery,radarMinimumZoom} from './radar-viewport.js';
 import {createRadarLens,radarLensOffset} from './radar-lens.js';
@@ -182,7 +183,7 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
   },[canStart]);
   useEffect(()=>{
     if(!canStart||!host.current){onRenderer('Air Atlas · waiting for GPS');return;}
-    let disposed=false,mapFailed=false,resize,visibility,loadDeadline;
+    let disposed=false,mapFailed=false,resize,visibility,loadDeadline,stopContextWatch;
     const recovery=mapRecovery.current;
     setMapError(false);
     import('../../maplibre-runtime.js').then(gl=>{
@@ -203,11 +204,13 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
       instance.on('error',()=>{if(!disposed){mapFailed=true;setMapError(true);recovery.fail();}});
       instance.on('idle',()=>{if(!disposed&&!mapFailed&&instance.isStyleLoaded()){setMapError(false);clearTimeout(loadDeadline);recovery.succeed();}});
       loadDeadline=setTimeout(()=>{if(!disposed&&!instance.isStyleLoaded()){setMapError(true);recovery.fail();}},20000);
+      // MapLibre rebuilds itself when the browser gives the context back; if it never does, build a new map.
+      stopContextWatch=watchContextLoss(instance.getCanvas(),()=>{if(!disposed){mapFailed=true;setMapError(true);recovery.fail();}},{graceMs:CONTEXT_RESTORE_GRACE_MS});
       resize=new ResizeObserver(()=>instance.resize());resize.observe(host.current);
       visibility=()=>{if(!document.hidden){instance.resize();instance.triggerRepaint();}};
       document.addEventListener('visibilitychange',visibility);
     }).catch(error=>{if(!disposed){setMapError(true);recovery.fail();onRuntimeError?.(error);}});
-    return()=>{disposed=true;clearTimeout(loadDeadline);if(mapRef.current)mapCamera.current={center:mapRef.current.getCenter(),zoom:mapRef.current.getZoom(),bearing:mapRef.current.getBearing()};resize?.disconnect();if(visibility)document.removeEventListener('visibilitychange',visibility);
+    return()=>{disposed=true;clearTimeout(loadDeadline);stopContextWatch?.();if(mapRef.current)mapCamera.current={center:mapRef.current.getCenter(),zoom:mapRef.current.getZoom(),bearing:mapRef.current.getBearing()};resize?.disconnect();if(visibility)document.removeEventListener('visibilitychange',visibility);
       lens.current?.dispose();lens.current=null;
       markers.current.forEach(({marker})=>marker.remove());markers.current.clear();mapRef.current?.remove();mapRef.current=null;setMap(null);};
   },[canStart,mapRetry,onRenderer,onFrame,onRuntimeError]);

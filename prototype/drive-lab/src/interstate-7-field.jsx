@@ -9,6 +9,7 @@ import {
   canvasFramebufferSize,
   SIXTY_FPS_FRAME_INTERVAL_MS,
 } from "./render-telemetry.js";
+import { CONTEXT_RESTORE_GRACE_MS, watchContextLoss } from "./context-loss.js";
 
 const ORIGINAL_INTERSTATE_7_PATH = "third-party/infinite-lights/index7.html";
 
@@ -76,6 +77,7 @@ export function Interstate7Field({
     let animationFrame = 0;
     let stopped = false;
     let bridgeState = "waiting";
+    let stopContextWatch = null;
 
     const fail = (error) => {
       if (stopped || bridgeState === "failed") return;
@@ -142,6 +144,11 @@ export function Interstate7Field({
             // Count the upstream renderer's own update, not the parent frame's
             // requestAnimationFrame loop. If the vendor renderer stalls,
             // diagnostics must stall too instead of reporting an invented 60 FPS.
+              // three.js rebuilds itself when the browser gives the context back; if it never does, the road stays black.
+              if (!stopContextWatch && this.renderer?.domElement) {
+                stopContextWatch = watchContextLoss(this.renderer.domElement, () => fail(new Error("Interstate 7 WebGL context lost")),
+                  { graceMs: CONTEXT_RESTORE_GRACE_MS });
+              }
               const framebuffer = canvasFramebufferSize(
                 frameWindow.document.querySelector("#app canvas"),
               );
@@ -219,6 +226,7 @@ export function Interstate7Field({
     return () => {
       stopped = true;
       loadDeadline.clear();
+      stopContextWatch?.();
       cancelAnimationFrame(animationFrame);
       frame.removeEventListener("load", onLoad);
     };

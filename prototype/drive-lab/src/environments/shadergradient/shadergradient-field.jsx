@@ -10,6 +10,7 @@ import {
   shaderGradientFieldOfView,
 } from "./studies.js";
 import { audioMacroAmount } from "../../response-mapping.js";
+import { CONTEXT_RESTORE_GRACE_MS, watchContextLoss } from "../../context-loss.js";
 
 /**
  * Drives the upstream field between React renders.
@@ -20,7 +21,9 @@ import { audioMacroAmount } from "../../response-mapping.js";
  * material for every prop change, so each speed or level sample left one behind. The component now mounts with fixed props; this writes its own uniforms
  * once per frame and integrates the phase, which can therefore only flow.
  */
-function LiveGradientField({ study, readResponse, brightnessOf }) {
+function LiveGradientField({ study, readResponse, brightnessOf, onContextGone }) {
+  const canvas = useThree((state) => state.gl.domElement);
+  useEffect(() => watchContextLoss(canvas, onContextGone, { graceMs: CONTEXT_RESTORE_GRACE_MS }), [canvas, onContextGone]);
   const scene = useThree((state) => state.scene);
   const phaseRef = useRef(0);
   const easedRef = useRef(null);
@@ -186,6 +189,11 @@ export default function ShaderGradientField({
     [study.id, theme],
   );
 
+  const onContextGone = useCallback(
+    () => callbacksRef.current.onRuntimeError?.(new Error("Gradient WebGL context lost")),
+    [],
+  );
+
   useEffect(() => {
     const host = rootRef.current;
     if (!host) return undefined;
@@ -292,7 +300,7 @@ export default function ShaderGradientField({
           powerPreference="high-performance"
         >
           {field}
-          <LiveGradientField study={study} readResponse={readResponse} brightnessOf={brightnessOf} />
+          <LiveGradientField study={study} readResponse={readResponse} brightnessOf={brightnessOf} onContextGone={onContextGone} />
         </ShaderGradientCanvas>
       </ShaderGradientBoundary>
     </div>

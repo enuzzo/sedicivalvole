@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { CONTEXT_RESTORE_GRACE_MS, watchContextLoss } from "../../context-loss.js";
 import {
   configureDriveyOpposingTraffic,
   createDriveyAutomaticInput,
@@ -239,6 +240,7 @@ export function DriveyField({
     let bridge = null;
     let bridgeState = "waiting";
     let stopped = false;
+    let stopContextWatch = null;
     const appliedState = {
       trafficMode: null,
       roadResponse: null,
@@ -277,6 +279,9 @@ export function DriveyField({
       drivey.screen.renderer.setPixelRatio(pixelRatio);
       drivey.screen.setResolution(1);
       installFrameTelemetry(bridge, valuesRef, appliedState, fail);
+      // three.js rebuilds itself when the browser gives the context back; if it never does, the road stays black.
+      stopContextWatch = watchContextLoss(drivey.screen.renderer.domElement, () => fail(new Error("Drivey WebGL context lost")),
+        { graceMs: CONTEXT_RESTORE_GRACE_MS });
       applyBridgeState(bridge, valuesRef.current, appliedState);
       bridgeState = "ready";
       loadDeadline.clear();
@@ -349,6 +354,7 @@ export function DriveyField({
 
     return () => {
       stopped = true;
+      stopContextWatch?.();
       if (bridge?.drivey?.screen) bridge.drivey.screen.active = false;
       loadDeadline.clear();
       cancelAnimationFrame(animationFrame);
