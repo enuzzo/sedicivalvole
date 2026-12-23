@@ -71,12 +71,13 @@ export function vedutaImageId(kind, medium) { return `veduta-${kind}-${String(me
 export const VEDUTA_LAMP = '#ffd27e';
 
 export const VEDUTA_PAINT = Object.freeze({
-  Anime: { ground: '#dfd8b1', grass: '#99b56a', forest: '#4b815e', water: '#439fb5', road: '#7c8881', casing: '#ece6ce', wall: '#ecdbac', roof: '#bd8658', ink: '#495f56', sky: '#82c6e9', horizon: '#d5e6d9' },
+  // `lane` separates footpaths from streets, `mark` paints centre lines, `meadow` and `canopy` tint the brush tiles.
+  Anime: { ground: '#e8dfc3', grass: '#93c268', forest: '#4d9a5f', water: '#2a90ba', road: '#a7a9ab', casing: '#f3ecd8', lane: '#eadfbd', mark: '#f7f1df', wall: '#e2dcd0', roof: '#cd9a80', ink: '#495f56', sky: '#5fb0e8', horizon: '#c4dff0', shade: '#4b8a86', glow: '#f6efc4' },
   Manga: { ground: '#f4f1e7', grass: '#d8d7c9', forest: '#84897f', water: '#aeb7b3', road: '#faf8ef', casing: '#777b70', wall: '#f3f0e5', roof: '#90948c', ink: '#3b423d', sky: '#e0e5df', horizon: '#f2f0e5' },
   Watercolor: { ground: '#ede5cc', grass: '#b4c58b', forest: '#86a88a', water: '#8dc5ce', road: '#f7f2e6', casing: '#9a9883', wall: '#ede0c8', roof: '#c7a28c', ink: '#8a9688', sky: '#b8d8e6', horizon: '#eee9d6' },
   // Lanterne (owner-selected October 24): Codex composition, Magnific ground
   // luminance. Dark streets and plazas; light comes from windows and lamp pools.
-  'Anime Night': { ground: '#232839', grass: '#1f3029', forest: '#16251f', water: '#111a33', road: '#2e344a', casing: '#1a1e2e', wall: '#363a52', roof: '#33242a', ink: '#0b0f1c', sky: '#0d1230', horizon: '#2b2652' },
+  'Anime Night': { ground: '#1f2438', grass: '#1a3230', forest: '#12282a', water: '#0c2348', road: '#2b3149', casing: '#171b2c', lane: '#262b40', mark: '#3c4258', wall: '#2b304a', roof: '#33283a', ink: '#0b0f1c', sky: '#0d1230', horizon: '#262a56', shade: '#0b1524', glow: '#2b3350' },
   'Manga Night': { ground: '#1b1d22', grass: '#24262b', forest: '#33363b', water: '#2a2d33', road: '#25282d', casing: '#585c64', wall: '#2c2f35', roof: '#3a3e45', ink: '#c9cdd3', sky: '#0e0f12', horizon: '#24262c' },
   'Watercolor Night': { ground: '#272a3a', grass: '#25332e', forest: '#1d2a24', water: '#18243c', road: '#323648', casing: '#454859', wall: '#36384a', roof: '#382a2e', ink: '#131624', sky: '#121831', horizon: '#33304f' },
 });
@@ -113,11 +114,18 @@ export function createVedutaStyle(styleName = 'Anime', palette) {
   style.terrain = { source: 'veduta-terrain', exaggeration: 1 };
   style.sky = { 'sky-color': c.sky, 'horizon-color': c.horizon, 'fog-color': c.horizon,
     'sky-horizon-blend': 0.7, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.72 };
+  // Anime paints its own sky in the finish: a transparent native sky marks those pixels, and one haze colour keeps
+  // fogged water on a single known path. Its air starts closer, so hills step back in layers.
+  if (name === 'Anime') Object.assign(style.sky, { 'sky-color': 'rgba(0,0,0,0)', 'sky-horizon-blend': 0, 'horizon-fog-blend': 0.999, 'fog-ground-blend': 0.38 });
   // One constant colour per class group. A data-driven `match` colour is baked
   // into tile buffers, so a medium switch showed the previous medium's vegetation.
   const forest = ['wood', 'forest'], grass = ['grass', 'park', 'recreation_ground', 'garden', 'farmland', 'meadow', 'scrub'];
   const classIn = classes => ['in', ['get', 'class'], ['literal', classes]];
   const fill = (id, sourceLayer, filter, color, opacity) => ({ id, type: 'fill', source: 'openfreemap', 'source-layer': sourceLayer, filter, paint: { 'fill-color': color, 'fill-opacity': opacity } });
+  const streets = ['!', classIn(['rail', 'ferry', 'path', 'track'])], lanes = classIn(['path', 'track']), mainRoads = classIn(['motorway', 'trunk', 'primary', 'secondary']);
+  const line = (id, filter, color, [far, middle, near], opacity) => ({ id, type: 'line', source: 'openfreemap', 'source-layer': 'transportation', filter,
+    paint: { 'line-color': color, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, far, 17, middle, 20, near], ...(opacity === undefined ? {} : { 'line-opacity': opacity }),
+      ...(id === 'veduta-road-marks' ? { 'line-dasharray': [6, 7] } : {}) } });
   style.layers = [
     { id: 'veduta-ground', type: 'background', paint: { 'background-color': c.ground } },
     fill('veduta-landcover-forest', 'landcover', classIn(forest), c.forest, 1),
@@ -126,10 +134,13 @@ export function createVedutaStyle(styleName = 'Anime', palette) {
     fill('veduta-landuse-forest', 'landuse', classIn(forest), c.forest, 0.8),
     fill('veduta-landuse-grass', 'landuse', classIn(grass), c.grass, 0.8),
     { id: 'veduta-park', type: 'fill', source: 'openfreemap', 'source-layer': 'park', paint: { 'fill-color': c.grass } },
-    { id: 'veduta-relief', type: 'hillshade', source: 'veduta-shading', paint: { 'hillshade-exaggeration': name === 'Manga' ? 0.28 : 0.45, 'hillshade-shadow-color': c.forest, 'hillshade-highlight-color': c.ground, 'hillshade-accent-color': c.ink } },
+    { id: 'veduta-relief', type: 'hillshade', source: 'veduta-shading', paint: { 'hillshade-exaggeration': name === 'Manga' ? 0.28 : name === 'Anime' ? 0.55 : 0.45, 'hillshade-shadow-color': c.shade ?? c.forest, 'hillshade-highlight-color': c.glow ?? c.ground, 'hillshade-accent-color': c.ink } },
     { id: 'veduta-water', type: 'fill', source: 'openfreemap', 'source-layer': 'water', paint: { 'fill-color': c.water } },
-    { id: 'veduta-road-casing', type: 'line', source: 'openfreemap', 'source-layer': 'transportation', filter: ['!=', ['get', 'class'], 'rail'], paint: { 'line-color': c.casing, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 17, 9, 20, 38], 'line-opacity': 0.7 } },
-    { id: 'veduta-roads', type: 'line', source: 'openfreemap', 'source-layer': 'transportation', filter: ['!=', ['get', 'class'], 'rail'], paint: { 'line-color': c.road, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.5, 17, 7, 20, 34] } },
+    line('veduta-road-casing', streets, c.casing, [1, 9, 38], 0.7),
+    line('veduta-lane-casing', lanes, c.casing, [1, 9, 38], name === 'Anime' ? 0 : 0.7),
+    line('veduta-lanes', lanes, c.lane ?? c.road, name === 'Anime' ? [0.3, 2.6, 13] : [0.5, 7, 34]),
+    line('veduta-roads', streets, c.road, [0.5, 7, 34]),
+    { ...line('veduta-road-marks', mainRoads, c.mark ?? c.road, [0, 0.7, 3], name === 'Anime' ? 0.9 : 0), minzoom: 15 },
     // Street-lamp light: map-aligned pools on the asphalt plus a small lamp head,
     // placed by MapLibre along streets. Day keeps them present but transparent so
     // a medium switch only changes paint. Both images are radially symmetric:
@@ -185,8 +196,8 @@ export function vedutaCounterClockwiseRing(ring) {
   return area < 0 ? ring.slice().reverse() : ring;
 }
 
-/** An illustrative gable for simple convex footprints, not surveyed roof data. */
-export function vedutaRoofFacets(ring, top) {
+/** An illustrative gable for simple convex footprints, not surveyed roof data. `pitch` is the rise per metre of width. */
+export function vedutaRoofFacets(ring, top, pitch = 0.28, tallest = 3.2, longestSide = 70) {
   if (ring.length < 3 || ring.length > 8) return null;
   let sign = 0, longest = 0, axis;
   for (let i = 0; i < ring.length; i++) {
@@ -199,8 +210,8 @@ export function vedutaRoofFacets(ring, top) {
   if (!axis) return null;
   const projection = p => p[0] * axis[0] + p[1] * axis[1];
   const values = ring.map(projection), low = Math.min(...values), high = Math.max(...values), width = high - low;
-  if (width < 4 || width > 30 || longest > 70) return null;
-  const ridge = (low + high) / 2, rise = Math.min(3.2, width * 0.28);
+  if (width < 4 || width > 30 || longest > longestSide) return null;
+  const ridge = (low + high) / 2, rise = Math.min(tallest, width * pitch);
   const height = p => top + Math.max(0, 1 - Math.abs(projection(p) - ridge) / (width / 2)) * rise;
   const halves = [-1, 1].map(side => {
     const out = [];

@@ -5,6 +5,7 @@ import { useOutsideDismiss } from '../../ui/use-outside-dismiss.js';
 import { advanceAtlasFollowCamera, atlasMapPixelRatio, validAtlasPosition } from '../atlas/atlas-model.js';
 import { createVedutaLayer } from './veduta-layer.js';
 import { createVedutaFinish } from './veduta-finish.js';
+import { createVedutaAtmosphere } from './veduta-light.js';
 import { installVedutaPatterns } from './veduta-patterns.js';
 import { createVedutaStyle, normalizeVedutaPreferences, VEDUTA_COLORS, VEDUTA_PREFERENCE_KEY, VEDUTA_STYLES, VEDUTA_VEHICLES, vedutaCamera, vedutaCameraCentre, vedutaDotColor, vedutaMedium, vedutaPosition, vedutaStatus } from './veduta-model.js';
 import '../../vendor-maplibre.css';
@@ -131,17 +132,18 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
           fadeDuration: 300, renderWorldCopies: false, cancelPendingTileRequestsWhileZooming: true });
         mapRef.current = map;
         map.setVerticalFieldOfView(48);
+        const atmosphere = createVedutaAtmosphere();
         layerFactory.current = () => createVedutaLayer(maplibre, latest.current.preferences, () => pointRef.current, fail, style => {
           if (disposed || displayed.current?.style === style) return;
           displayed.current = { ...latest.current.preferences, style }; applyMedium(map, displayed.current);
-        });
+        }, atmosphere);
         const mountLayer = () => {
           if (disposed) return;
           displayed.current = { ...latest.current.preferences }; applyMedium(map, displayed.current);
           if (map.getLayer('veduta-illustration')) map.removeLayer('veduta-illustration');
           sceneLayerRef.current = layerFactory.current(); map.addLayer(sceneLayerRef.current); ready = true;
           if (map.getLayer('veduta-medium-finish')) map.removeLayer('veduta-medium-finish');
-          map.addLayer(createVedutaFinish(() => displayed.current, () => pointRef.current, fail));
+          map.addLayer(createVedutaFinish(() => displayed.current, () => pointRef.current, fail, atmosphere));
           clearTimeout(loadTimer); onRenderer('WebGL2 · Veduta');
         };
         map.on('style.load', mountLayer);

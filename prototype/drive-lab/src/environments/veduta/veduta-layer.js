@@ -3,6 +3,10 @@ import { createVedutaRepaintScheduler } from './veduta-repaint.js';
 import { createVedutaPolygonIndexJob } from './veduta-spatial.js';
 import { createVedutaBuildQueue, vedutaBuildScheduling } from './veduta-build.js';
 import { createVedutaGeometryBaker } from './veduta-geometry.js';
+import { vedutaContourMaterial, vedutaCrownMaterial, vedutaGroundLightMaterial, vedutaHouseMaterial, vedutaTrunkMaterial } from './veduta-anime.js';
+import { paintVedutaCloudsJob } from './veduta-clouds.js';
+import { createVedutaHouseBuffers, pushVedutaCrownShadow, pushVedutaHouse, pushVedutaShadow, pushVedutaSpill, vedutaOffsetRing } from './veduta-houses.js';
+import { createVedutaAtmosphere, vedutaLight } from './veduta-light.js';
 import { VEDUTA_COLORS, VEDUTA_PAINT, VEDUTA_STYLES, VEDUTA_WORLD_METRES, vedutaBaseStyle, vedutaIsNight, pointInVedutaPolygon, vedutaCounterClockwiseRing, vedutaDistanceToSegment, vedutaGridCoordinate, vedutaHash, vedutaRoofFacets } from './veduta-model.js';
 
 const VERTEX = `varying vec3 vNormal; varying vec3 vWorld; varying vec2 vUv;
@@ -120,8 +124,28 @@ export function disposeVedutaTree(root, retainedMaterials = new Set()) {
   geometries.forEach(item => item.dispose()); materials.forEach(item => { if (!retainedMaterials.has(item)) item.dispose(); });
 }
 
+/** Lazily sampled ground heights on a fixed grid: shadows and pools of light drape without a query per vertex. */
+function createVedutaGround(map, origin, scale, step = 26) {
+  const cells = new Map();
+  const sample = (x, y) => {
+    const key = `${x}:${y}`;
+    if (!cells.has(key)) {
+      const mx = origin.x + x * step * scale, my = origin.y - y * step * scale;
+      cells.set(key, map.queryTerrainElevation([mx * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180 / Math.PI]));
+    }
+    return cells.get(key);
+  };
+  return ([x, y], fallback = 0) => {
+    const u = x / step, v = y / step, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+    const value = (sample(i, j) * (1 - fu) + sample(i + 1, j) * fu) * (1 - fv) + (sample(i, j + 1) * (1 - fu) + sample(i + 1, j + 1) * fu) * fv;
+    return Number.isFinite(value) ? value : fallback;
+  };
+}
+
 /** Same ordered geometry as the synchronous builder; every yield retains private ownership. */
-export function* createVedutaSceneryJob({ map, maplibre, point, origin, scale, style, worldMaterial, retainedMaterials, bakeGeometry }, signal) {
+export function* createVedutaSceneryJob({ map, maplibre, point, origin, scale, style, worldMaterial, retainedMaterials, bakeGeometry, light = null, clouds = null }, signal) {
+  // Anime owns its houses, crowns and cast light; Manga and Watercolor keep the shared schematic geometry.
+  const anime = vedutaBaseStyle(style) === 'Anime', night = vedutaIsNight(style), houses = anime ? createVedutaHouseBuffers() : null;
   const local = coordinate => { const p = maplibre.MercatorCoordinate.fromLngLat(coordinate); return [(p.x-origin.x)/scale, -(p.y-origin.y)/scale]; };
   const nextScenery = new THREE.Group();
   let complete = false;
@@ -139,20 +163,36 @@ export function* createVedutaSceneryJob({ map, maplibre, point, origin, scale, s
     const near = xy => Math.hypot(xy[0] - centre[0], xy[1] - centre[1]) < 650;
     const buildings = [], unique = new Set(), position = [], uv = [], colors = [];
     const push = (p, texture, color) => { position.push(...p); uv.push(...texture); colors.push(color.r, color.g, color.b); };
-    const rankedBuildings = [];
-    for (const feature of features('building')) {
-      yield;
-      const coordinates = feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates[0]?.[0] : feature.geometry.coordinates[0];
-      const p = coordinates?.[0];
-      rankedBuildings.push({ feature, distance: p ? Math.hypot(...local(p).map((v, i) => v - centre[i])) : Infinity });
+    const ground = anime ? createVedutaGround(map, origin, scale) : null, sun = light ?? vedutaLight(point, 0, night);
+    const cast = [-sun.direction[0], -sun.direction[1]].map(value => value / Math.hypot(sun.direction[0], sun.direction[1]) * sun.reach);
+    let paintedClouds = clouds, waterLevel = null;
+    if (anime) {
+      if (!paintedClouds) paintedClouds = yield* paintVedutaCloudsJob();
+      waterLevel = yield* findVedutaWater({ map, local, centre });
     }
-    yield; rankedBuildings.sort((a, b) => a.distance - b.distance);
-    for (const { feature } of rankedBuildings) {
+    const meanElevation = rings => {
+      let x = 0, y = 0, count = 0;
+      for (const ring of rings) for (let i = 1; i < ring.length; i++) { x += ring[i][0]; y += ring[i][1]; count++; }
+      const value = count ? map.queryTerrainElevation([x / count, y / count]) : null;
+      return Number.isFinite(value) ? value : null;
+    };
+    const rankedBuildings = [];
+    // One tile feature may merge many buildings: rank every polygon by its own distance.
+    for (const feature of features('building')) {
       const polygons = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates] : feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates : [];
       for (const rings of polygons) {
         yield;
-        const key = `${feature.id ?? ''}:${rings[0]?.[0]?.join(',')}`;
-        if (unique.has(key) || buildings.length >= 450 || !rings[0]?.length) continue;
+        const p = rings[0]?.[0];
+        rankedBuildings.push({ feature, rings, distance: p ? Math.hypot(...local(p).map((v, i) => v - centre[i])) : Infinity });
+      }
+    }
+    yield; rankedBuildings.sort((a, b) => a.distance - b.distance);
+    for (const { feature, rings } of rankedBuildings) {
+      if (buildings.length >= 450) break;
+      {
+        yield;
+        const key = `${feature.id ?? ''}:${feature.properties?.render_height}:${rings[0]?.length}:${rings[0]?.[0]?.join(',')}`;
+        if (unique.has(key) || !rings[0]?.length) continue;
         unique.add(key);
         const ring = vedutaCounterClockwiseRing(rings[0].slice(0, -1).map(local));
         if (!ring.length || !near(ring[0])) continue;
@@ -162,6 +202,20 @@ export function* createVedutaSceneryJob({ map, maplibre, point, origin, scale, s
         const height = Math.max(2, Math.min(250, Number(feature.properties?.render_height) || 5));
         const base = Math.max(0, Number(feature.properties?.render_min_height) || 0) + elevation;
         const top = elevation + height + 0.28;
+        if (anime) {
+          // MapLibre stands a polygon on the ground height of its mean vertex; the drawn house must cover it.
+          const level = meanElevation(rings) ?? elevation, roofline = level + height + 0.28;
+          const holes = rings.slice(1).map(hole => vedutaCounterClockwiseRing(hole.slice(0, -1).map(local)).reverse()).filter(hole => hole.length > 2);
+          const seed = vedutaHash(geo[0] * 1000, geo[1] * 1000), seed2 = vedutaHash(geo[1] * 1700, geo[0] * 900), drape = p => ground(p, level);
+          const floating = Number(feature.properties?.render_min_height) > 0;
+          // On a slope the walls reach down to the lowest corner instead of floating over it.
+          const foot = floating ? base - elevation + level : Math.max(level - 9.5, Math.min(level, ...ring.map(drape)) - 0.4);
+          pushVedutaHouse(houses, { ring: vedutaOffsetRing(ring, -0.4) ?? ring, holes, base: foot, top: roofline, seed, seed2 });
+          yield;
+          if (!night) pushVedutaShadow(houses, { ring, holes, height: height + 1, cast, ground: drape });
+          else pushVedutaSpill(houses, { ring, strength: 0.35 + seed * 0.65, ground: drape });
+          continue;
+        }
         const variation = 0.9 + vedutaHash(geo[0] * 1000, geo[1] * 1000) * 0.18;
         const wall = new THREE.Color(c.wall).multiplyScalar(variation), roof = new THREE.Color(c.roof).multiplyScalar(variation);
         for (let i = 0; i < ring.length; i++) {
@@ -183,6 +237,22 @@ export function* createVedutaSceneryJob({ map, maplibre, point, origin, scale, s
           for (const triangle of pitched.gables) for (const p of triangle) push(p, [0, 0], wall);
         }
       }
+    }
+    if (anime && houses.position.length) {
+      const baked = yield bakeGeometry(new Float32Array(houses.position), true, signal);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(baked.position, 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(baked.normal, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(houses.uv, 2));
+      yield;
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(houses.color, 3));
+      geometry.setAttribute('detail', new THREE.Float32BufferAttribute(houses.detail, 4));
+      geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...baked.bounds.centre), baked.bounds.radius);
+      mesh(geometry, worldMaterial('facades', style, () => vedutaHouseMaterial(style)), nextScenery);
+      const edges = new THREE.BufferGeometry(); edges.setAttribute('position', new THREE.BufferAttribute(baked.edges, 3));
+      edges.boundingSphere = new THREE.Sphere(new THREE.Vector3(...baked.edgeBounds.centre), baked.edgeBounds.radius);
+      nextScenery.add(new THREE.LineSegments(edges, worldMaterial('edges', style, () => vedutaContourMaterial(style))));
+      yield;
     }
     if (position.length) {
       const baked = yield bakeGeometry(new Float32Array(position), vedutaBaseStyle(style) !== 'Watercolor', signal);
@@ -243,10 +313,15 @@ export function* createVedutaSceneryJob({ map, maplibre, point, origin, scale, s
         let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
         let vertices = 0;
         for (const p of rings[0]) { if (++vertices % 32 === 0) yield; const m = maplibre.MercatorCoordinate.fromLngLat(p); left = Math.min(left, m.x * VEDUTA_WORLD_METRES); right = Math.max(right, m.x * VEDUTA_WORLD_METRES); top = Math.min(top, m.y * VEDUTA_WORLD_METRES); bottom = Math.max(bottom, m.y * VEDUTA_WORLD_METRES); }
-        const step = ['wood', 'forest'].includes(feature.properties.class) ? 26 : 50;
+        const woodland = ['wood', 'forest'].includes(feature.properties.class), step = woodland ? (anime ? 19 : 26) : anime ? 34 : 50;
         const minX = Math.floor(Math.max(left, cx - radius) / step), maxX = Math.ceil(Math.min(right, cx + radius) / step);
         const minY = Math.floor(Math.max(top, cy - radius) / step), maxY = Math.ceil(Math.min(bottom, cy + radius) / step);
         for (let x = minX; x <= maxX && treePlaces.length < 1400 && candidates < 8000; x++) for (let y = minY; y <= maxY && treePlaces.length < 1400 && candidates < 8000; y++) {
+          // Anime woods are dense near the road and thin out with distance, always on the same fixed cells.
+          if (anime) {
+            const away = Math.hypot((x + 0.5) * step - cx, (y + 0.5) * step - cy) / radius, keep = away < 0.4 ? 1 : 1 - (away - 0.4) * 1.25;
+            if (away > 1 || vedutaHash(x + 3, y + 11) > keep) continue;
+          }
           yield; candidates++;
           const key = `${step}:${x}:${y}`;
           if (seen.has(key)) continue;
@@ -256,11 +331,20 @@ export function* createVedutaSceneryJob({ map, maplibre, point, origin, scale, s
           if (roads.get(`${Math.floor(xy[0]/bucketSize)}:${Math.floor(xy[1]/bucketSize)}`)?.some(road => vedutaDistanceToSegment(xy,road.a,road.b)<road.clearance)) continue;
           const z = map.queryTerrainElevation(geo);
           if (!Number.isFinite(z)) continue;
-          seen.add(key); treePlaces.push({ xy, z, seed: vedutaHash(x, y), size: 4 + vedutaHash(x + 7, y) * 4 });
+          seen.add(key); treePlaces.push({ xy, z, seed: vedutaHash(x, y), size: 4 + vedutaHash(x + 7, y) * 4, ...(anime ? { woodland } : {}) });
         }
       }
     }
-    if (treePlaces.length) {
+    if (anime && treePlaces.length) yield* plantVedutaCrowns({ treePlaces, style, night, cast, ground, houses, worldMaterial, parent: nextScenery });
+    if (anime && houses.ground.length) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(houses.ground, 3));
+      yield;
+      geometry.setAttribute('received', new THREE.Float32BufferAttribute(houses.groundLight, 1));
+      const received = mesh(geometry, worldMaterial('ground-light', style, () => vedutaGroundLightMaterial()), nextScenery);
+      received.frustumCulled = false; received.renderOrder = 10; yield;
+    }
+    if (!anime && treePlaces.length) {
       const canopy = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), worldMaterial('foliage', style, () => material(c.forest, style,-1)), treePlaces.length * 3);
       const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.4, 1, 5).rotateX(Math.PI / 2), worldMaterial('trunks', style, () => material('#7d7057', style)), treePlaces.length);
       nextScenery.add(canopy, trunks);
@@ -282,16 +366,67 @@ export function* createVedutaSceneryJob({ map, maplibre, point, origin, scale, s
         object.frustumCulled = false;
       }
     }
-    complete = true; return { group: nextScenery, origin, scale, centre, style, point };
+    complete = true; return { group: nextScenery, origin, scale, centre, style, point, ...(anime ? { light: sun, clouds: paintedClouds, waterLevel } : {}) };
   } finally { if (!complete) disposeVedutaTree(nextScenery, retainedMaterials); }
 }
 
+/** Surface height of the nearest mapped water: the finish mirrors the sky on that plane. */
+function* findVedutaWater({ map, local, centre }) {
+  let features = []; try { features = map.querySourceFeatures('openfreemap', { sourceLayer: 'water' }) ?? []; } catch { /* no water source yet */ }
+  const shore = [];
+  for (const feature of features) {
+    yield;
+    const polygons = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates] : feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates : [];
+    for (const rings of polygons) for (let i = 0; i < rings[0].length; i += Math.max(1, Math.floor(rings[0].length / 24))) {
+      if (i % 24 === 0) yield;
+      const xy = local(rings[0][i]); shore.push({ at: rings[0][i], distance: Math.hypot(xy[0] - centre[0], xy[1] - centre[1]) });
+    }
+  }
+  yield; shore.sort((a, b) => a.distance - b.distance);
+  // Banks stand above the surface: the lowest of the nearest shore points is the water.
+  const heights = shore.slice(0, 16).map(item => map.queryTerrainElevation(item.at)).filter(Number.isFinite);
+  return heights.length ? Math.min(...heights) : null;
+}
+
+const CROWN_COLORS = ['#5f9e4c', '#4c9150', '#7aa84a', '#3f8455', '#8db356', '#56995f'].map(value => new THREE.Color(value));
+const CONIFER_COLORS = ['#2f6f55', '#3a7a57', '#2b6350'].map(value => new THREE.Color(value));
+/** Three overlapping lobes per crown: broad clumps, narrow cypresses, tiered conifers above 950 m. */
+function* plantVedutaCrowns({ treePlaces, style, night, cast, ground, houses, worldMaterial, parent }) {
+  const count = treePlaces.length, geometry = new THREE.IcosahedronGeometry(1, 1), crown = new THREE.InstancedBufferAttribute(new Float32Array(count * 12), 4);
+  geometry.setAttribute('crown', crown);
+  const canopy = new THREE.InstancedMesh(geometry, worldMaterial('foliage', style, () => vedutaCrownMaterial(style)), count * 3);
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.45, 1, 5).rotateX(Math.PI / 2), worldMaterial('trunks', style, () => vedutaTrunkMaterial(style)), count);
+  parent.add(canopy, trunks); canopy.frustumCulled = trunks.frustumCulled = false;
+  const dummy = new THREE.Object3D(), color = new THREE.Color();
+  for (const [i, tree] of treePlaces.entries()) {
+    yield;
+    const second = vedutaHash(tree.seed * 997, i % 7), high = tree.z > 950 && tree.seed < 0.8, slender = !high && tree.seed > 0.86;
+    const size = tree.size * (tree.woodland ? 1.5 : 1.18), [x, y] = tree.xy, turn = tree.seed * Math.PI * 2;
+    const middle = tree.z + size * (slender ? 1.25 : high ? 1.05 : 0.98), reach = size * (slender ? 0.95 : high ? 0.95 : 0.78);
+    dummy.position.set(x, y, tree.z + size * 0.3); dummy.scale.set(size / 6, size / 6, size * 0.75); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); trunks.setMatrixAt(i, dummy.matrix);
+    color.copy(high ? CONIFER_COLORS[Math.floor(second * 2.99)] : slender ? CONIFER_COLORS[0] : CROWN_COLORS[Math.floor(second * 5.99)]);
+    for (let lobe = 0; lobe < 3; lobe++) {
+      const angle = turn + lobe * 2.2;
+      if (slender) { dummy.position.set(x, y, tree.z + size * (0.75 + lobe * 0.42)); dummy.scale.set(size * (0.27 - lobe * 0.05), size * (0.27 - lobe * 0.05), size * (0.62 - lobe * 0.06)); }
+      else if (high) { dummy.position.set(x, y, tree.z + size * (0.52 + lobe * 0.46)); dummy.scale.set(size * (0.50 - lobe * 0.135), size * (0.50 - lobe * 0.135), size * 0.44); }
+      else {
+        const wide = lobe ? 0.40 + second * 0.1 : 0.52 + tree.seed * 0.12;
+        dummy.position.set(x + (lobe ? Math.cos(angle) * size * 0.34 : 0), y + (lobe ? Math.sin(angle) * size * 0.34 : 0), tree.z + size * (lobe ? 0.80 + (lobe - 1) * 0.14 : 1.14));
+        dummy.scale.set(size * wide, size * wide, size * wide * 0.86);
+      }
+      dummy.rotation.z = angle; dummy.updateMatrix(); canopy.setMatrixAt(i * 3 + lobe, dummy.matrix);
+      canopy.setColorAt(i * 3 + lobe, color); crown.setXYZW(i * 3 + lobe, x, y, middle, reach);
+    }
+    if (!night) pushVedutaCrownShadow(houses, { xy: tree.xy, radius: size * (slender ? 0.32 : high ? 0.5 : 0.78), height: size * 0.75, cast, ground: p => ground(p, tree.z) });
+  }
+}
+
 /** The map owns this GL context. Never clear it, create a second canvas or lose it. */
-export function createVedutaLayer(maplibre, preferences, readPoint, onError, onStyleReady = () => {}) {
+export function createVedutaLayer(maplibre, preferences, readPoint, onError, onStyleReady = () => {}, atmosphere = createVedutaAtmosphere()) {
   let map, renderer, origin, scale, car, fallback, ground = null, lastGroundAt = 0, lastSceneryAt = -Infinity;
   let disposed = false, requestedRevision = 1, committedRevision = 0, epoch = 0, jobContext = null, baker = null;
   let displayedStyle = preferences.style, markerKey;
-  let lastSceneryCentre = null, carPose = null, lastPoseAt = 0, groundDirty = true, lastGroundPoint = '';
+  let lastSceneryCentre = null, carPose = null, lastPoseAt = 0, groundDirty = true, lastGroundPoint = '', lastDrawAt = 0;
   const repaint = createVedutaRepaintScheduler({ repaint: () => map?.triggerRepaint(), visible: () => !document.hidden,
     now: () => performance.now(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: id => clearTimeout(id) });
   const stopBaker = () => { baker?.dispose(); baker = null; };
@@ -313,7 +448,7 @@ export function createVedutaLayer(maplibre, preferences, readPoint, onError, onS
   };
   scene.add(scenery);
   const projection = new THREE.Matrix4(), transform = new THREE.Matrix4();
-  const inverse = new THREE.Matrix4(), eye = new THREE.Vector4(), axes = new THREE.Vector3();
+  const inverse = new THREE.Matrix4(), eye = new THREE.Vector4(), far = new THREE.Vector4(), axes = new THREE.Vector3();
   // Uniform owners are collected when the scene changes, never searched per frame.
   let shadedMaterials = [], pointMaterials = [];
   const collectMaterials = () => {
@@ -358,7 +493,8 @@ export function createVedutaLayer(maplibre, preferences, readPoint, onError, onS
     const context = { epoch, revision: requestedRevision, style: preferences.style, coordinate,
       origin: candidateOrigin, scale: candidateOrigin.meterInMercatorCoordinateUnits(), point: { ...point } };
     jobContext = context; lastSceneryAt = performance.now();
-    queue.start(signal => createVedutaSceneryJob({ map, maplibre, ...context, worldMaterial, retainedMaterials,
+    queue.start(signal => createVedutaSceneryJob({ map, maplibre, ...context, worldMaterial, retainedMaterials, clouds: atmosphere.clouds,
+      light: vedutaLight(point, Date.now(), vedutaIsNight(context.style)),
       bakeGeometry: (position, edges, abort) => {
         if (!baker) baker = createVedutaGeometryBaker(new Worker(new URL('./veduta-geometry.worker.js', import.meta.url), { type: 'module' }));
         // A failed worker is replaced on the next bake; a cancelled bake keeps it.
@@ -372,6 +508,7 @@ export function createVedutaLayer(maplibre, preferences, readPoint, onError, onS
         try { onStyleReady(result.style); }
         catch (error) { disposeVedutaTree(result.group, retainedMaterials); throw error; }
         displayedStyle = result.style;
+        if (result.light) { atmosphere.light = result.light; atmosphere.clouds = result.clouds; atmosphere.waterLevel = result.waterLevel; }
         const previous = scenery; scenery = result.group; scene.remove(previous); scene.add(scenery);
         if (origin !== result.origin) carPose = null;
         origin = result.origin; scale = result.scale; lastSceneryCentre = context.coordinate;
@@ -444,9 +581,24 @@ export function createVedutaLayer(maplibre, preferences, readPoint, onError, onS
         const visibleEye = Math.abs(eye.w) > 1e-12;
         if (visibleEye) eye.multiplyScalar(1 / eye.w);
         const inkX = (origin.x * VEDUTA_WORLD_METRES) % 6400, inkY = (-origin.y * VEDUTA_WORLD_METRES) % 6400, inkScale = scale * VEDUTA_WORLD_METRES;
+        // The first frames precede the first scene: light them for the medium on display.
+        atmosphere.light ??= vedutaLight(point, Date.now(), vedutaIsNight(displayedStyle));
+        const { direction } = atmosphere.light;
         for (const paint of shadedMaterials) {
           if (visibleEye) paint.uniforms.eye.value.set(eye.x, eye.y, eye.z);
-          paint.uniforms.inkOffset.value.set(inkX, inkY); paint.uniforms.inkScale.value = inkScale;
+          paint.uniforms.inkOffset?.value.set(inkX, inkY); if (paint.uniforms.inkScale) paint.uniforms.inkScale.value = inkScale;
+          paint.uniforms.sun?.value.set(...direction);
+        }
+        if (visibleEye) {
+          // The finish rebuilds the ray of every pixel from three corners of one far plane.
+          const corner = (x, y) => { far.set(x, y, 0.5, 1).applyMatrix4(inverse); return [far.x / far.w - eye.x, far.y / far.w - eye.y, far.z / far.w - eye.z]; };
+          const low = corner(-1, -1), right = corner(1, -1), up = corner(-1, 1);
+          atmosphere.eye = [eye.x, eye.y, eye.z]; atmosphere.ray = low;
+          atmosphere.rayU = right.map((value, i) => value - low[i]); atmosphere.rayV = up.map((value, i) => value - low[i]);
+          atmosphere.ink = [inkX, inkY, inkScale]; atmosphere.groundLevel = ground ?? 0; atmosphere.ready = true;
+          // Clouds and ripples advance only while the journey itself draws frames: a parked view stays still.
+          if (!point.reducedMotion && now - lastDrawAt < 250) atmosphere.clock = (atmosphere.clock + (now - lastDrawAt) / 1000) % 7200;
+          lastDrawAt = now;
         }
         renderer.resetState(); renderer.render(scene, camera); renderer.resetState();
       } catch (error) { onError(error); }
