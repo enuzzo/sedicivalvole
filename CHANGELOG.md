@@ -1289,3 +1289,7 @@ No dated releases exist yet.
   - **Interface.** FRACTURE's description, tempo and voice preview say what now plays. The protected LAB carries the worker too, and the deploy script admits it.
 
 - 2026-12-23 20:27 `[3ec1f3d]` `build 20261223-2018.3ec1f3d`: Published FRACTURE's band to the canonical site. 49 files / 6,876,417 bytes uploaded; bare and cache-busted roots serve the build; main JS/CSS, the bake worker, the audio worklets and the LAB copies match local SHA-256; all seventeen instruments arrive live. Rollback tag `pre-band-20261223` → `c1b8b93`. Still open: everything in the car.
+
+- 2026-12-23 23:10 `[9690a48]`: Veduta's Anime style is redrawn, the owner's choice on matched captures: painted clouds, light that follows the hour with cast shadows, reflecting water, varied houses, denser crowns and a moonlit night. Footpaths, lost in the first version, are readable again. Manga and Watercolor keep their look.
+
+- 2026-12-23 23:25 `[f010c4c]`: Veduta is lighter and sharper for the car's integrated GPU. Vertices per frame fall from 4.6 to 2.8 million by day and 2.9 at night, and resolution now follows the frames really drawn, from 1.0 up to the display's own ratio. Not yet confirmed in the car.

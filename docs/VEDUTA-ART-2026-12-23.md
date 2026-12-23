@@ -6,8 +6,8 @@ The owner asked for the existing Anime view to become more beautiful. This is a
 refinement inside the direction selected on October 23 and the Lanterne night of
 October 24: same horizon-facing composition, real GPS following, 12px point,
 real geography, providers and STYLE/VIEW controls. All drawing is original code;
-there is no new dependency, asset, provider or request. Nothing here is
-published: branch `claude/veduta-anime-d8bfdf`, awaiting the owner's choice.
+there is no new dependency, asset, provider or request. The owner chose it over
+the previous look on December 23, on matched captures.
 
 ## What changed
 
@@ -38,10 +38,25 @@ some near buildings that the per-feature ranking skipped are now drawn.
 
 ## Contracts
 
-The maintained contracts are in [maps.md](agent-guide/maps.md#veduta). In short:
-framebuffer alpha is a light/sky mark in the Anime frame, the clock advances
-only on frames the journey draws, and houses stand on MapLibre's own per-polygon
-mean height.
+These belong in the Veduta section of `docs/agent-guide/maps.md`, which changes only
+with the owner's approval; until then this list is the reference.
+
+- Manga and Watercolor keep the shared schematic geometry and shader, guarded by
+  the golden hashes in `tests/veduta-build.test.mjs`.
+- Inside the Anime frame the framebuffer **alpha is a mark, not opacity**: 0 is open
+  sky, 0.4-1 is the light the ground receives. The transparent native `sky-color`
+  and the alpha-only ground-light mesh write it and the finish consumes it: add no
+  translucent layer between them.
+- The `atmosphere` object carries camera ray, light, water height, clouds and clock
+  from the scenery layer to the finish.
+- The day sun is computed locally from the GPS point and the clock: no request,
+  never reported. The night moon is illustrative.
+- Clouds and ripples advance only on frames the journey already draws, and stop
+  under reduced motion: a parked view still submits no frames.
+- MapLibre stands each building polygon on the terrain height of its mean vertex;
+  drawn houses use the same height, or the native volume shows through.
+- `lane`, the footpath colour, must read on both bare ground and grass. The first
+  version almost matched the ground and city paths disappeared.
 
 ## Performance
 
@@ -95,6 +110,9 @@ The tool is `prototype/drive-lab/qa/veduta-shoot.mjs` (`pace`, `spin`, `gpu`,
 `still`, `shoot`). It counts WebGL submissions per animation frame, not
 compositor presentation. The Tesla GPU is much weaker than this one: the finish
 now samples more per pixel, and only a real drive can settle that cost.
+
+The work that followed for the car's own processor is in
+[performance for the car](VEDUTA-PERFORMANCE-2026-12-23.md).
 
 ## Known limits
 
