@@ -1,3 +1,4 @@
+import {onConnectionReturn,suspectConnection} from '../../connection-watch.js';
 import {CONTEXT_RESTORE_GRACE_MS,watchContextLoss} from '../../context-loss.js';
 import { ContextualRail, useContextualControls } from "../../contextual-controls.jsx";
 import {radarViewportQuery,radarMinimumZoom} from './radar-viewport.js';
@@ -178,8 +179,8 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
       retry:()=>setMapRetry(v=>v+1)});
     mapRecovery.current=recovery;
     const wake=()=>{if(!document.hidden&&navigator.onLine!==false)recovery.wake();};
-    window.addEventListener('online',wake);document.addEventListener('visibilitychange',wake);
-    return()=>{recovery.dispose();mapRecovery.current=null;window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',wake);};
+    window.addEventListener('online',wake);document.addEventListener('visibilitychange',wake);const stopWatching=onConnectionReturn(wake);
+    return()=>{recovery.dispose();stopWatching();mapRecovery.current=null;window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',wake);};
   },[canStart]);
   useEffect(()=>{
     if(!canStart||!host.current){onRenderer('Air Atlas · waiting for GPS');return;}
@@ -201,7 +202,7 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
       instance.on('dragstart',()=>{followHome.current=false;});
       instance.on('load',()=>{if(!disposed)onRenderer('Air Atlas · MapLibre');});
       instance.on('render',()=>{if(!document.hidden&&!flightViewRef.current){const canvas=instance.getCanvas();onFrame(performance.now(),1000/60,'WebGL2 · MapLibre',canvas.width,canvas.height);}});
-      instance.on('error',()=>{if(!disposed){mapFailed=true;setMapError(true);recovery.fail();}});
+      instance.on('error',()=>{if(!disposed){suspectConnection();mapFailed=true;setMapError(true);recovery.fail();}});
       instance.on('idle',()=>{if(!disposed&&!mapFailed&&instance.isStyleLoaded()){setMapError(false);clearTimeout(loadDeadline);recovery.succeed();}});
       loadDeadline=setTimeout(()=>{if(!disposed&&!instance.isStyleLoaded()){setMapError(true);recovery.fail();}},20000);
       // MapLibre rebuilds itself when the browser gives the context back; if it never does, build a new map.
@@ -209,7 +210,7 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
       resize=new ResizeObserver(()=>instance.resize());resize.observe(host.current);
       visibility=()=>{if(!document.hidden){instance.resize();instance.triggerRepaint();}};
       document.addEventListener('visibilitychange',visibility);
-    }).catch(error=>{if(!disposed){setMapError(true);recovery.fail();onRuntimeError?.(error);}});
+    }).catch(error=>{if(!disposed){suspectConnection();setMapError(true);recovery.fail();onRuntimeError?.(error);}});
     return()=>{disposed=true;clearTimeout(loadDeadline);stopContextWatch?.();if(mapRef.current)mapCamera.current={center:mapRef.current.getCenter(),zoom:mapRef.current.getZoom(),bearing:mapRef.current.getBearing()};resize?.disconnect();if(visibility)document.removeEventListener('visibilitychange',visibility);
       lens.current?.dispose();lens.current=null;
       markers.current.forEach(({marker})=>marker.remove());markers.current.clear();mapRef.current?.remove();mapRef.current=null;setMap(null);};

@@ -24,6 +24,8 @@ export function createSoundtrackRecovery({ now = () => performance.now(), retry,
       catch { if (!disposed) onState("retrying"); }
       finally { busy = false; attempts++; nextAt = now() + Math.min(30000, 2000 * 2 ** Math.min(attempts - 1, 4)); changedAt = now(); }
     },
+    /** The connection is back: an expired window gets a new one and the next tick tries at once. */
+    wake() { startedAt = null; attempts = 0; nextAt = 0; },
     dispose() { disposed = true; },
   };
 }

@@ -116,6 +116,12 @@ test("runtime loads only the selected bank, survives network failure and retries
   f.setFailure(false); await f.retry(); assert.equal(f.runtime.getState().status,"ready"); assert.equal(f.context.sources.length,7); assert.equal(new Set(f.context.sources.map(s=>s.started)).size,1);
   f.runtime.destroy(); assert.equal(f.timers.size,0);
 });
+test("an Engine bank given up during a long dead zone returns with the connection", async () => {
+  const f=fixture({fail:true}); f.runtime.setEnabled(true); await f.runtime.load("mono");
+  f.tick(301); await f.runtime.load("mono",{retry:true}); assert.equal(f.runtime.getState().status,"error");
+  f.setFailure(false); f.window.dispatch("online"); for(let i=0;i<50&&f.runtime.getState().status!=="ready";i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(f.runtime.getState().status,"ready"); f.runtime.destroy(); assert.equal(f.timers.size,0);
+});
 test("disable cancels retries and rev; public runtime refuses MANUAL", async () => {
   const f=fixture({fail:true}); f.runtime.setEnabled(true); await f.runtime.load(); f.runtime.setEnabled(false); assert.equal(f.timers.size,0);
   assert.equal(f.runtime.setTransmissionMode("MANUAL"),false); assert.equal(f.runtime.requestGear(2),false); assert.equal(f.runtime.setRevHeld(true),false); f.runtime.destroy();

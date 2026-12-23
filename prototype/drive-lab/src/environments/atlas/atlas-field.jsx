@@ -1,4 +1,6 @@
 import { ContextualRail, useContextualControls } from "../../contextual-controls.jsx";
+import { onConnectionReturn, suspectConnection } from "../../connection-watch.js";
+import { createTileFailures, tileInReach } from "../map-tile-failures.js";
 import { CONTEXT_RESTORE_GRACE_MS, watchContextLoss } from "../../context-loss.js";
 import { AtlasCameraControls } from "./atlas-camera-controls.jsx";
 import AtlasPlaces from "./atlas-places.jsx";
@@ -130,8 +132,9 @@ export default function AtlasField({
     let frame = 0;
     let loadTimeout = null;
     let interactionCleanup = () => {};
-    let stopContextWatch = null;
-    let resourceFailure = false, reloadFailedResources = () => {};
+    let stopContextWatch = null, stopConnectionWatch = null;
+    let reloadTimer = null, reloads = 0, reloadFailedResources = () => {};
+    const failedTiles = createTileFailures();
     setRoadName(null);
     if (!hostRef.current || !effectivePosition) {
       onRenderer("Atlas · waiting for GPS");
@@ -303,20 +306,28 @@ export default function AtlasField({
         // A failed tile or glyph after load leaves a gap, not a dead map: keep the
         // camera, framing and places, and reload sources when the network returns.
         if (mapReady && (event?.tile || event?.sourceId || Number.isFinite(event?.error?.status))) {
-          resourceFailure = true;
+          failedTiles.record(event);
+          suspectConnection();
+          // One provider hiccup must not leave a hole for the rest of the drive.
+          if (!reloadTimer && reloads < 5) reloadTimer = setTimeout(retryFailedTiles, 5000 * 2 ** reloads++);
           return;
         }
         const error = event?.error instanceof Error ? event.error : new Error("Atlas map runtime error");
         fail(error);
       });
-      reloadFailedResources = () => {
-        if (!resourceFailure || failed || !mapReady) return;
-        resourceFailure = false;
-        for (const id of Object.keys(map.getStyle()?.sources ?? {})) {
-          try { map.refreshTiles(id); } catch { /* GeoJSON and image sources have no tiles to refresh. */ }
-        }
+      map.on("sourcedata", (event) => failedTiles.settle(event));
+      map.on("idle", () => {
+        failedTiles.keep((tile) => tileInReach(tile, valuesRef.current.position));
+        if (!failedTiles.size) reloads = 0;
+      });
+      const retryFailedTiles = () => {
+        clearTimeout(reloadTimer);
+        reloadTimer = null;
+        if (!failed && mapReady && navigator.onLine !== false) failedTiles.retry(map);
       };
+      reloadFailedResources = () => { reloads = 0; retryFailedTiles(); };
       window.addEventListener("online", reloadFailedResources);
+      stopConnectionWatch = onConnectionReturn(reloadFailedResources);
       map.on("render", () => {
         if (failed || !mapReady) return;
         try {
@@ -439,6 +450,8 @@ export default function AtlasField({
       interactionCleanup();
       stopContextWatch?.();
       window.removeEventListener("online", reloadFailedResources);
+      stopConnectionWatch?.();
+      clearTimeout(reloadTimer);
       mapRef.current?.remove();
       mapRef.current = null;
       setMapObject(null);

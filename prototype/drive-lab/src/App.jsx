@@ -1,5 +1,6 @@
 import { MANUAL_EFFECT_CONTROLS as SOUNDTRACK_MANUAL_CONTROLS } from "./manual-effects-controls.js";
 import { createSoundtrackRecovery } from "./soundtrack/recovery.js";
+import { onConnectionReturn, suspectConnection } from "./connection-watch.js";
 import { ContextualControlsContext } from "./contextual-controls.jsx";
 import { CacheResetControl } from "./session/cache-reset-control.jsx";
 import {DriveyCycleControl, PrtclCycleControl, ShaderGradientCycleControl} from "./ui/visual-cycle-controls.jsx";
@@ -1541,7 +1542,9 @@ export function App() {
       ? terrain.pause() : terrain.recover();
     window.addEventListener("online", recover); window.addEventListener("offline", recover);
     document.addEventListener("visibilitychange", recover);
+    const stopWatching = onConnectionReturn(recover);
     return () => {
+      stopWatching();
       window.removeEventListener("online", recover); window.removeEventListener("offline", recover);
       document.removeEventListener("visibilitychange", recover);
       terrain.destroy(); terrainElevationRef.current = null;
@@ -2367,6 +2370,7 @@ export function App() {
     if (phase !== "running" || experienceMode !== "flux" || musicMode !== "soundtrack" || muted) return;
     const controller = soundtrackController();
     const recovery = createSoundtrackRecovery({ onState: setSoundtrackRecovery, retry: async snapshot => {
+      suspectConnection();
       const result = snapshot.status === "idle"
         ? await controller.load({ selection: preferredSoundtrackSelectionRef.current, autoplay: true })
         : await controller.retry({ stalled: snapshot.status === "playing" });
@@ -2374,8 +2378,9 @@ export function App() {
     } });
     const tick = () => void recovery.tick(controller.getSnapshot(), navigator.onLine !== false && document.visibilityState === "visible");
     const timer = window.setInterval(tick, 1000);
+    const stopWatching = onConnectionReturn(() => { recovery.wake(); tick(); });
     window.addEventListener("online", tick); document.addEventListener("visibilitychange", tick);
-    return () => { recovery.dispose(); window.clearInterval(timer); window.removeEventListener("online", tick); document.removeEventListener("visibilitychange", tick); };
+    return () => { recovery.dispose(); stopWatching(); window.clearInterval(timer); window.removeEventListener("online", tick); document.removeEventListener("visibilitychange", tick); };
   }, [experienceMode, logDiagnosticEvent, musicMode, muted, phase, soundtrackController]);
 
   const resetSavedState = useCallback(() => {
@@ -3926,10 +3931,12 @@ export function App() {
     environmentRecoveryRef.current = recovery;
     setEnvironmentRecovery("idle");
     const wake = () => recovery.wake();
+    const stopWatching = onConnectionReturn(wake);
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
     return () => {
       recovery.dispose();
+      stopWatching();
       environmentRecoveryRef.current = null;
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
@@ -3942,7 +3949,9 @@ export function App() {
   }, [hasAtlasPosition, gpsState]);
 
   useEffect(() => {
-    if (environmentRuntimeError) environmentRecoveryRef.current?.fail();
+    if (!environmentRuntimeError) return;
+    environmentRecoveryRef.current?.fail();
+    suspectConnection();
   }, [environmentRuntimeError]);
 
   useEffect(() => {

@@ -412,6 +412,12 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
       else { clearRetry(); void load(lastRequested, { retry: true }); }
     }
   }
+  /** The connection is back: an expired recovery window gets a new one. */
+  function reconnect() {
+    if (!enabled || !["retrying", "error"].includes(state.status)) return;
+    retryStarted = null; retryCount = 0; state.status = "retrying";
+    wake();
+  }
   const cancelAcousticEvents = () => {
     roadCoupled = false;
     cancelShift();
@@ -423,7 +429,7 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
   };
   const lifecycle = () => { releaseGestures(); cancelAcousticEvents(); motion.reset("visibility-change"); wake(); };
   const contextChange = () => { releaseGestures(); cancelAcousticEvents(); motion.reset("audio-context-change"); };
-  globalThis.window?.addEventListener("online", wake);
+  globalThis.window?.addEventListener("online", reconnect);
   globalThis.window?.addEventListener("blur", releaseGestures);
   globalThis.document?.addEventListener("visibilitychange", lifecycle);
   context.addEventListener?.("statechange", contextChange);
@@ -456,11 +462,12 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
     },
     getState: () => ({ ...state, enabled, prepared: prepared(), playing: enabled && prepared() && context.state === "running",
       requestedProfileId: lastRequested, source: voice && !voice.failed ? nodes.length ? "hybrid" : "procedural" : "sample", transmissionMode, version: "geaps.v2" }),
+    reconnect,
     destroy() {
       if (disposed) return;
       setEnabled(false); disposed = true; clearInterval(timer); clearRetry(); abort?.abort(); stopNodes(nodes); stopNodes([...retiringNodes]); retiringNodes.clear(); nodes = []; stopVoices();
       voicing?.dispose(); master.disconnect(); limiter.disconnect();
-      globalThis.window?.removeEventListener("online", wake);
+      globalThis.window?.removeEventListener("online", reconnect);
       globalThis.window?.removeEventListener("blur", releaseGestures);
       globalThis.document?.removeEventListener("visibilitychange", lifecycle);
       context.removeEventListener?.("statechange", contextChange);

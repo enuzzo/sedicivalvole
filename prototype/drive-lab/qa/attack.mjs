@@ -18,9 +18,12 @@ const DPR = Number(option('dpr', 1.53)), VIEWPORT = { width: 773, height: 601 };
 /** Runs before the app. `warp` makes the page live that many times faster: timers, frames, clocks and GPS alike. */
 function prepare({ warp, preferences, appearance, gps }) {
   if (warp !== 1) {
-    const realNow = performance.now.bind(performance), realDate = Date.now.bind(Date), start = realNow(), epoch = realDate();
-    performance.now = () => start + (realNow() - start) * warp;
-    Date.now = () => Math.round(epoch + (realNow() - start) * warp);
+    const realNow = performance.now.bind(performance), offset = Date.now() - realNow();
+    let real = realNow(), told = real;
+    performance.now = () => told + (realNow() - real) * warp;
+    Date.now = () => Math.round(offset + performance.now());
+    // Deadlines shrink with the clock too, so give the page real time back before judging anything that needs the network.
+    window.qaWarp = value => { told = performance.now(); real = realNow(); warp = value; };
     const timeout = window.setTimeout.bind(window), interval = window.setInterval.bind(window), frame = window.requestAnimationFrame.bind(window);
     window.setTimeout = (callback, delay = 0, ...args) => timeout(callback, delay / warp, ...args);
     window.setInterval = (callback, delay = 0, ...args) => interval(callback, delay / warp, ...args);
@@ -42,6 +45,8 @@ function prepare({ warp, preferences, appearance, gps }) {
     GL.prototype[`create${kind}`] = function (...args) { alive.gl[kind] = (alive.gl[kind] ?? 0) + 1; return create.apply(this, args); };
     GL.prototype[`delete${kind}`] = function (value) { if (value) alive.gl[kind]--; return remove.call(this, value); };
   }
+  const play = HTMLMediaElement.prototype.play; alive.media = [];
+  HTMLMediaElement.prototype.play = function () { if (!alive.media.includes(this)) alive.media.push(this); return play.call(this); };
   // Iframe visuals report to the page that owns them. The frame's own timestamp tells frames apart.
   let drawnAt = null; const owner = (() => { try { return window.top.qaAlive ?? alive; } catch { return alive; } })();
   for (const GL of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
@@ -77,6 +82,21 @@ function prepare({ warp, preferences, appearance, gps }) {
     for (const [key, value] of Object.entries(preferences ?? {})) localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
   }
 }
+
+// Six synthetic tracks of six silent seconds, so every dead zone outlasts what is already downloaded: the soundtrack without its provider.
+const tracks = [1, 2, 3, 4, 5, 6].map(n => ({ id: String(2000 + n), name: `Track ${n}`, artist_id: 'qa', artist_name: 'Synthetic QA', album_name: 'Attack', license_ccurl: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+  audio: `https://prod-1.storage.jamendo.com/?trackid=${2000 + n}&format=mp32`, shareurl: `https://www.jamendo.com/track/${2000 + n}`, musicinfo: { tags: { genres: ['jazz'] } } }));
+const silence = Buffer.alloc(44 + 8000 * 6, 128); silence.write('RIFF', 0); silence.writeUInt32LE(silence.length - 8, 4); silence.write('WAVEfmt ', 8); silence.writeUInt32LE(16, 16); silence.writeUInt16LE(1, 20); silence.writeUInt16LE(1, 22);
+silence.writeUInt32LE(8000, 24); silence.writeUInt32LE(8000, 28); silence.writeUInt16LE(1, 32); silence.writeUInt16LE(8, 34); silence.write('data', 36); silence.writeUInt32LE(silence.length - 44, 40);
+/** `network.up = false` cuts every request while the browser still believes it is online, as in a valley without signal. */
+async function soundtrack(page, network = { up: true }) {
+  await page.route('**/api/soundtrack-catalog.php?*', route => route.fulfill({ json: { schema: 'sedicivalvole.soundtrack-catalog-api.v1', generatedAt: new Date().toISOString(), tracks } }));
+  await page.route('**/api/soundtrack-audio.php?*', route => route.fulfill({ contentType: 'audio/wav', body: silence }));
+  await page.route('**/audio/illobo/catalog.json', route => route.fulfill({ json: { schema: 'sedicivalvole.illobo-public-catalog.v1', tracks: [] } }));
+  await page.route('**/*', route => network.up ? route.fallback() : route.abort('internetdisconnected'));
+  return network;
+}
+const playing = async page => { const at = () => page.evaluate(() => window.qaAlive.media.filter(item => !item.paused).map(item => item.currentTime)); const before = await at(); await page.waitForTimeout(700); const after = await at(); return after.some((time, i) => time !== before[i]); };
 
 const REFUSED = ['**/api/send-diagnostic.php', '**/api/session-report.php', '**://*.googletagmanager.com/**', '**://*.google-analytics.com/**'];
 let browser, server, base;
@@ -183,6 +203,23 @@ const ATTACKS = {
   'context-lost': () => contextLost(true),
   /** The same, but the browser never gives the context back (evicted, or a driver it no longer trusts). */
   'context-gone': () => contextLost(false),
+  /** Eight minutes without signal, while the browser still says it is online; then the signal returns. Nobody touches anything. */
+  async 'long-dead-zone'() {
+    const network = { up: true }, minute = 60000 / 12, rows = {};
+    for (const visual of (option('visual', '') || 'Veduta,Atlas').split(',')) {
+      network.up = true;
+      const { page, context, errors } = await open({ warp: 12, gps: { speed: 22, latitude: 46.0037, longitude: 8.9511, heading: 20 }, before: page => soundtrack(page, network) });
+      await launch(page, { music: 'Soundtrack', visual }); await page.waitForTimeout(5000);
+      const checks = []; page.on('requestfinished', request => { if (/connection-check/.test(request.url())) checks.push('answered'); }); page.on('requestfailed', request => { if (/connection-check/.test(request.url())) checks.push('unanswered'); });
+      await page.evaluate(() => addEventListener('sedicivalvole:connection-returned', () => { window.qaReturned = (window.qaReturned ?? 0) + 1; }));
+      const before = await playing(page); network.up = false; await page.waitForTimeout(8 * minute); await shot(page, `dead-zone-${visual}`);
+      const during = await page.evaluate(() => document.querySelector('.veduta-status, .field-failure')?.innerText ?? '');
+      network.up = true; await page.evaluate(() => window.qaWarp(1));
+      const [music, map] = await Promise.all([until(() => playing(page), Boolean, 60000), until(() => page.evaluate(() => document.querySelector('.veduta-status, .field-failure')?.innerText ?? ''), text => !text, 60000)]); await page.waitForTimeout(3000);
+      await shot(page, `dead-zone-back-${visual}`); rows[visual] = { musicBefore: before, checks: checks.length, returned: await page.evaluate(() => window.qaReturned ?? 0), transport: await page.locator('.persistent-transport').innerText({ timeout: 500 }).catch(() => ''), during, musicBackMs: music.ms, mapBackMs: map.ms, map: map.value, errors: [...new Set(errors)] }; await context.close();
+    }
+    return { broken: Object.values(rows).some(row => row.musicBackMs === null || row.mapBackMs === null || row.errors.length), ...rows };
+  },
   /** A panel opened in a tunnel: its code cannot be fetched. The drive must go on, and the panel must work later. */
   async 'panel-on-dead-network'() {
     const { page, context, errors } = await open({ gps: { speed: 20 } }); let down = true;

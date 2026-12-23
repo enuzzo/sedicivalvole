@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { onConnectionReturn, suspectConnection } from "../connection-watch.js";
 
 export function useEngine({ active, muted, profileId, audioRef, motion, onEvent, allowManual = false, resolveProfile }) {
   const runtimeRef = useRef(null);
   const [snapshot, setSnapshot] = useState({ status: "idle", rpm: 1000, gear: 1, drive: 0, deceleration: 0, motion: "lost", trustedStationary: false });
   useEffect(() => {
     let cancelled = false, loading = false, moduleRetry = null, attempt = 0;
-    const started = performance.now();
+    let started = performance.now();
     if (!active) { if (runtimeRef.current) { runtimeRef.current.unload(); setSnapshot(runtimeRef.current.getState()); } return; }
     const setup = async () => {
       if (cancelled || loading) return;
@@ -38,14 +39,21 @@ export function useEngine({ active, muted, profileId, audioRef, motion, onEvent,
       if (navigator.onLine === false || document.visibilityState === "hidden") moduleRetry = setTimeout(wake, 10000);
       else void setup();
     };
-    window.addEventListener("online", wake); document.addEventListener("visibilitychange", wake);
+    const reconnect = () => {
+      started = performance.now(); attempt = 0;
+      runtimeRef.current?.reconnect(); wake();
+    };
+    const stopWatching = onConnectionReturn(reconnect);
+    window.addEventListener("online", reconnect); document.addEventListener("visibilitychange", wake);
     setSnapshot(current => ({ ...current, status: "loading", error: null }));
     void setup();
     const timer = setInterval(() => {
       if (runtimeRef.current) setSnapshot(runtimeRef.current.getState());
     }, 100);
-    return () => { cancelled = true; clearInterval(timer); clearTimeout(moduleRetry); window.removeEventListener("online", wake); document.removeEventListener("visibilitychange", wake); runtimeRef.current?.setEnabled(false); };
+    return () => { cancelled = true; clearInterval(timer); clearTimeout(moduleRetry); stopWatching(); window.removeEventListener("online", reconnect); document.removeEventListener("visibilitychange", wake); runtimeRef.current?.setEnabled(false); };
   }, [active, muted, profileId, audioRef, motion, onEvent, allowManual, resolveProfile]);
+  const troubled = active && snapshot.status === "retrying";
+  useEffect(() => { if (troubled) suspectConnection(); }, [troubled]);
   useEffect(() => () => runtimeRef.current?.destroy(), []);
   return { snapshot, runtimeRef };
 }

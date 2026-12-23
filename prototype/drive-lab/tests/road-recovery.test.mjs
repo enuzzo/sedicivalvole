@@ -45,6 +45,14 @@ test('recovery retries persistent errors with backoff and stops after a bounded 
   time=2000; await recovery.tick(snapshot,true); assert.equal(calls,2);
   time=302000; await recovery.tick(snapshot,true); assert.equal(calls,2); assert.equal(state,'unavailable');
 });
+test('an exhausted soundtrack tries again when the connection really returns', async () => {
+  let time=0,calls=0,state;
+  const recovery=createSoundtrackRecovery({now:()=>time,retry:async()=>calls++,onState:value=>state=value});
+  const snapshot={status:'error',playbackWanted:true};
+  await recovery.tick(snapshot,true); time=302000; await recovery.tick(snapshot,true); assert.equal(state,'unavailable'); assert.equal(calls,1);
+  recovery.wake(); await recovery.tick(snapshot,true); assert.equal(calls,2); assert.equal(state,'retrying');
+  recovery.wake(); await recovery.tick({status:'paused',playbackWanted:false},true); assert.equal(calls,2);
+});
 test('recovery never resumes explicit native pause, mute, hidden or offline playback', async () => {
   let calls=0,time=0;const recovery=createSoundtrackRecovery({now:()=>time,retry:async()=>calls++});
   for (const snapshot of [{status:'paused',playbackWanted:false},{status:'error',playbackWanted:false}]) {time+=20000;await recovery.tick(snapshot,true);}

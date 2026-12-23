@@ -3,6 +3,8 @@ import { ContextualRail, useContextualControls } from '../../contextual-controls
 import { DisclosureCaret } from '../../ui/disclosure-caret.jsx';
 import { useOutsideDismiss } from '../../ui/use-outside-dismiss.js';
 import { advanceAtlasFollowCamera, validAtlasPosition } from '../atlas/atlas-model.js';
+import { onConnectionReturn, suspectConnection } from '../../connection-watch.js';
+import { createTileFailures, tileInReach } from '../map-tile-failures.js';
 import { createVedutaLayer } from './veduta-layer.js';
 import { createVedutaFinish } from './veduta-finish.js';
 import { createVedutaAtmosphere } from './veduta-light.js';
@@ -64,8 +66,8 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
   useEffect(() => {
     if (!canStart || !host.current) { onRenderer('Veduta · waiting for GPS'); return undefined; }
     let disposed = false, failed = false, map, frame, timer, loadTimer, lastFrame = 0, lastUi = 0, lastPose = '';
-    let ready = false, terrain = false, failures = 0, tileFailure = false;
-    const failedTiles = new Set(), quality = createVedutaQuality(window.devicePixelRatio);
+    let ready = false, terrain = false, failures = 0, tileFailure = false, stopWatching;
+    const failedTiles = createTileFailures(), quality = createVedutaQuality(window.devicePixelRatio);
     const lampsVisible = () => vedutaIsNight(displayed.current?.style);
     const fail = error => {
       if (disposed || failed) return;
@@ -75,16 +77,11 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
       timer = null;
       if (disposed || document.hidden || navigator.onLine === false || failures >= 5) return;
       failures++;
-      const retryMetadata = failedTiles.has('openfreemap:metadata');
-      // Old coverage may never emit another tile event after the car moves.
-      // New errors in this attempt repopulate the set before healthy idle.
-      failedTiles.clear();
-      const vector = map?.getSource('openfreemap');
-      // A failed TileJSON request creates no tiles for refreshTiles to reload.
-      if (retryMetadata && vector?.setUrl) vector.setUrl(createVedutaStyle().sources.openfreemap.url);
-      else if (vector) map.refreshTiles('openfreemap');
-      if (map?.getSource('veduta-terrain')) map.refreshTiles('veduta-terrain');
-      if (map?.getSource('veduta-shading')) map.refreshTiles('veduta-shading');
+      if (!map) return;
+      // A failed TileJSON request creates no tiles to ask for again.
+      if (failedTiles.metadataFailed('openfreemap')) map.getSource('openfreemap')?.setUrl?.(createVedutaStyle().sources.openfreemap.url);
+      // New errors in this attempt are remembered again before healthy idle.
+      failedTiles.retry(map);
     };
     const animate = now => {
       if (disposed || failed || document.hidden) return;
@@ -155,19 +152,23 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
         map.on('style.load', mountLayer);
         map.on('sourcedata', event => {
           if (event.sourceId === 'veduta-terrain' && event.tile?.dem) terrain = true;
-          if (event.tile?.state === 'loaded') failedTiles.delete(`${event.sourceId}:${event.tile.tileID?.key ?? 'metadata'}`);
-          if (event.sourceDataType === 'metadata') failedTiles.delete(`${event.sourceId}:metadata`);
+          failedTiles.settle(event);
         });
         map.on('error', event => {
           if (disposed || failed) return;
           tileFailure = true;
-          if (failedTiles.size < 256) failedTiles.add(`${event.sourceId ?? 'unknown'}:${event.tile?.tileID?.key ?? 'metadata'}`);
+          suspectConnection();
+          failedTiles.record(event);
           const message = vedutaStatus({ online: navigator.onLine !== false, tileFailure, terrain, point: pointRef.current });
           // A burst of tile errors renders once.
           setState(previous => previous.message === message && previous.terrain === terrain && previous.mapError ? previous : { message, terrain, mapError: true });
           if (!timer && !document.hidden && navigator.onLine !== false && failures < 5) timer = setTimeout(recover, Math.min(120000, 5000 * 2 ** failures));
         });
-        map.on('idle', () => { if (ready && terrain && !failedTiles.size) { tileFailure = false; failures = 0; clearTimeout(timer); timer = null; } });
+        map.on('idle', () => {
+          // A tile that failed kilometres ago says nothing about the map on screen now.
+          failedTiles.keep(tile => tileInReach(tile, pointRef.current));
+          if (ready && terrain && !failedTiles.size) { tileFailure = false; failures = 0; clearTimeout(timer); timer = null; }
+        });
         map.on('render', () => {
           if (disposed || document.hidden || !ready) return;
           const now = performance.now(), canvas = map.getCanvas();
@@ -180,12 +181,13 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
         const fit = () => { map.resize(); };
         resize = new ResizeObserver(fit); resize.observe(host.current); fit();
         document.addEventListener('visibilitychange', wake); window.addEventListener('online', wake); window.addEventListener('offline', wake);
+        stopWatching = onConnectionReturn(wake);
         frame = requestAnimationFrame(animate);
       } catch (error) { fail(error); }
     })();
     return () => {
       disposed = true; cancelAnimationFrame(frame); clearTimeout(timer); clearTimeout(loadTimer); resize?.disconnect();
-      document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); window.removeEventListener('offline', wake);
+      document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); window.removeEventListener('offline', wake); stopWatching?.();
       map?.getCanvas().removeEventListener('webglcontextlost', fail); map?.remove(); mapRef.current = null; layerFactory.current = null; sceneLayerRef.current = null;
     };
   }, [canStart, retry, onRenderer, onFrame, onRuntimeError]);
