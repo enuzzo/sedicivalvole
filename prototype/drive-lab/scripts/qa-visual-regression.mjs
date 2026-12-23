@@ -26,6 +26,7 @@ const update = process.argv.includes("--update");
 // when more than this share of pixels changed. Text antialiasing stays below it.
 const CHANNEL_TOLERANCE = 28;
 const MAX_CHANGED_SHARE = 0.004;
+const PATIENCE = 120_000;
 await fs.mkdir(outDir, { recursive: true });
 await fs.mkdir(baselineDir, { recursive: true });
 
@@ -50,6 +51,10 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 async function open({ appearance, viewport = { width: 773, height: 601 }, url = base, speedKmh = 0 }) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, colorScheme: appearance, reducedMotion: "reduce", timezoneId: "Europe/Rome", locale: "en-GB" });
   const page = await context.newPage();
+  // Readiness limits only: a busy Mac may be slow, the comparison stays as strict.
+  page.setDefaultTimeout(PATIENCE);
+  // A test is not a visit, and page load must not wait for a third party.
+  await page.route("https://www.googletagmanager.com/**", (route) => route.abort());
   await page.route("**/api/send-diagnostic.php", (route) => route.abort());
   await page.route("**/api/soundtrack-catalog.php?*", (route) => route.fulfill({ json: { schema: "sedicivalvole.soundtrack-catalog-api.v1", generatedAt: "2026-09-24T12:00:00.000Z", tracks } }));
   await page.route("**/api/soundtrack-audio.php?*", (route) => route.fulfill({ contentType: "audio/wav", body: silence }));
@@ -81,7 +86,7 @@ async function running(page, source = "play-road") {
   await page.getByRole("button", { name: /^START/ }).waitFor();
   if (source === "play-road") await page.locator(".cockpit-sources button", { hasText: "Play the Road" }).click();
   await page.locator(".cockpit-start").click();
-  await page.locator(".app.phase-running").waitFor({ timeout: 20000 });
+  await page.locator(".app.phase-running").waitFor({ timeout: PATIENCE });
   await page.addStyleTag({ content: FREEZE_CSS });
   await page.waitForTimeout(1500);
 }
@@ -129,11 +134,11 @@ for (const appearance of ["dark", "light"]) {
     await page.getByRole("button", { name: /^START/ }).waitFor();
     await page.locator(".cockpit-modes button", { hasText: "Engine" }).click();
     await page.locator(".cockpit-start").click();
-    await page.locator(".app.phase-running").waitFor({ timeout: 20000 });
+    await page.locator(".app.phase-running").waitFor({ timeout: PATIENCE });
     // The Engine cluster is DOM, not a canvas: keep the experience layer
     // transparent so it is captured, wait for the bank, and hide only what
     // moves on its own at idle (RPM value and status, automatic blips, traces).
-    await page.waitForFunction(() => document.querySelector(".engine-telemetry") && !document.querySelector(".engine-load-state"), null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelector(".engine-telemetry") && !document.querySelector(".engine-load-state"), null, { timeout: PATIENCE });
     await page.addStyleTag({ content: FREEZE_CSS + ` .experience { background: transparent !important; }
       .engine-telemetry svg, .engine-primary .engine-metric:first-child :is(strong, span), .engine-graphs b { visibility: hidden !important; }` });
     await page.waitForTimeout(2000);
