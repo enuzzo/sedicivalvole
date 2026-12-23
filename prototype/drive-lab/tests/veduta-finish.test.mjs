@@ -98,7 +98,7 @@ test('pinned MapLibre restores native GL ownership after each main custom render
 
 test('Anime paints through its own program with one cloud upload, and falls back until the camera is known', () => {
   const f = framebufferFixture(), errors = [], { gl } = f;
-  gl.TEXTURE1 = 9001; gl.REPEAT = 9002; gl.uniform3f = (...args) => f.calls.push(['uniform3f', ...args]);
+  gl.TEXTURE1 = 9001; gl.REPEAT = 9002; gl.uniform3f = (...args) => f.calls.push(['uniform3f', ...args]); gl.pixelStorei = () => {}; Object.assign(gl, { TEXTURE2: 9003, UNPACK_ALIGNMENT: 9004, R8: 9005, RED: 9006 });
   const atmosphere = createVedutaAtmosphere(); let style = 'Anime';
   const layer = createVedutaFinish(() => ({ style, vehicle: 'point' }), () => ({ latitude: 46, longitude: 9, heading: 90 }), error => errors.push(error), atmosphere);
   const map = { getPixelRatio: () => 1, project: () => ({ x: 80, y: 60 }) };
@@ -107,11 +107,11 @@ test('Anime paints through its own program with one cloud upload, and falls back
   assert.equal(uniform('medium').length, 1); assert.equal(uniform('eye').length, 0);
   Object.assign(atmosphere, { ready: true, light: vedutaLight({ latitude: 46, longitude: 9 }, 0, false), clouds: { data: new Uint8Array(16), width: 2, height: 2 } });
   layer.render(gl); layer.render(gl);
-  // One landscape allocation plus one cloud strip, however many frames follow.
-  assert.equal(count('texImage2D'), 2); assert.equal(uniform('eye').length, 2); assert.equal(uniform('medium').length, 1);
+  // One noise table, one landscape allocation and one cloud strip, however many frames follow.
+  assert.equal(count('texImage2D'), 3); assert.equal(uniform('eye').length, 2); assert.equal(uniform('medium').length, 1);
   style = 'Anime Night'; atmosphere.light = vedutaLight({ latitude: 46, longitude: 9 }, 0, true); layer.render(gl);
   const sky = uniform('skyTop'); assert.notDeepEqual(sky.at(-1).slice(2), sky.at(-2).slice(2), 'night never keeps the day colours');
   style = 'Manga'; layer.render(gl); assert.equal(uniform('medium').at(-1)[2], 1);
   assert.deepEqual(errors, []); assert.equal(f.params.get(gl.TEXTURE_BINDING_2D), null); assert.equal(f.params.get(gl.ACTIVE_TEXTURE), gl.TEXTURE0);
-  layer.onRemove(map, gl); assert.equal(count('deleteTexture'), 2); assert.equal(count('deleteProgram'), 2);
+  layer.onRemove(map, gl); assert.equal(count('deleteTexture'), 3); assert.equal(count('deleteProgram'), 2);
 });

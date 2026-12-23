@@ -42,7 +42,8 @@ const NIGHT = { skyTop: '#0b1236', skyMid: '#25306a', cloudLit: '#9fb0dd', cloud
 
 /** Display-space colours of the painted sky, water and shadow for one light. */
 export function vedutaAtmosphereColors(light, medium) {
-  const paint = VEDUTA_PAINT[medium] ?? VEDUTA_PAINT.Anime, colors = { water: hex(paint.water), haze: hex(paint.horizon), ground: hex(paint.ground) };
+  const paint = VEDUTA_PAINT[medium] ?? VEDUTA_PAINT.Anime, linear = value => hex(value).map(channel => channel ** 2.2);
+  const colors = { waterLinear: linear(paint.water), hazeLinear: linear(paint.horizon), haze: hex(paint.horizon), ground: hex(paint.ground) };
   for (const key of Object.keys(NOON)) colors[key] = light.night ? hex(NIGHT[key]) : mix(hex(NOON[key]), hex(GOLDEN[key]), light.golden);
   return colors;
 }

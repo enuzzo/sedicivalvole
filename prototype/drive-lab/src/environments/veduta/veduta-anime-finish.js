@@ -6,22 +6,22 @@
  */
 export const VEDUTA_ANIME_FINISH_FRAGMENT = `#version 300 es
 precision highp float;
-uniform sampler2D landscape,clouds;
+uniform sampler2D landscape,clouds,grain;
 uniform vec2 resolution,marker,inkOffset,cloudSpan;
 uniform float pixelRatio,keepMarker,night,golden,clock,waterLevel,groundLevel,inkScale;
 uniform vec3 eye,ray,rayU,rayV,disc;
-uniform vec3 water,haze,skyTop,skyMid,cloudLit,cloudMid,cloudShade,waterDeep,waterLight,shadow,ground;
+uniform vec3 waterLinear,hazeLinear,haze,skyTop,skyMid,cloudLit,cloudMid,cloudShade,waterDeep,waterLight,shadow,ground;
 in vec2 uv;
 out vec4 result;
 float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}
-float hash(vec2 p){return fract(sin(dot(mod(p,512.),vec2(127.1,311.7)))*43758.5453);}
-float noise(vec2 p){vec2 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-return mix(mix(hash(a),hash(a+vec2(1.,0.)),f.x),mix(hash(a+vec2(0.,1.)),hash(a+1.),f.x),f.y);}
+// Value noise from one filtered read of a 256-cell table, instead of four hashes per call.
+float hash(vec2 p){return texelFetch(grain,ivec2(mod(p,256.)),0).r;}
+float noise(vec2 p){vec2 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);return textureLod(grain,(mod(a,256.)+f+.5)/256.,0.).r;}
 vec4 at(vec2 p){return textureLod(landscape,p,0.);}
 float open(vec4 t){return 1.-smoothstep(.02,.34,t.a);}
 vec4 region(vec3 a,vec3 b,vec3 c,vec3 d){vec3 mean=(a+b+c+d)*.25;
 vec3 variance=max((a*a+b*b+c*c+d*d)*.25-mean*mean,vec3(0.));
-float w=1./pow(1.+dot(variance,vec3(.3,.5,.2))*180.,2.);return vec4(mean*w,w);}
+float q=1.+dot(variance,vec3(.3,.5,.2))*180.,w=1./(q*q);return vec4(mean*w,w);}
 
 vec3 sky(vec3 d){
   float e=degrees(asin(clamp(d.z,-1.,1.))),bearing=degrees(atan(d.x,d.y));
@@ -48,7 +48,7 @@ vec3 sky(vec3 d){
 // Fogged water lies exactly on the linear path from the water paint to the haze.
 float wet(vec3 c,out float fog){
   if(c.b<c.r+.03){fog=1.;return 0.;}
-  vec3 w=pow(water,vec3(2.2)),h=pow(haze,vec3(2.2)),l=pow(c,vec3(2.2));
+  vec3 w=waterLinear,h=hazeLinear,l=pow(c,vec3(2.2));
   fog=clamp(dot(l-w,h-w)/dot(h-w,h-w),0.,1.);
   return 1.-smoothstep(.022,.05,length(c-pow(mix(w,h,fog),vec3(1./2.2))));
 }
@@ -163,4 +163,4 @@ void main(){
   result=vec4(clamp(c,0.,1.),1.);
 }`;
 
-export const VEDUTA_ANIME_FINISH_COLORS = Object.freeze(['water', 'haze', 'skyTop', 'skyMid', 'cloudLit', 'cloudMid', 'cloudShade', 'waterDeep', 'waterLight', 'shadow', 'ground']);
+export const VEDUTA_ANIME_FINISH_COLORS = Object.freeze(['waterLinear', 'hazeLinear', 'haze', 'skyTop', 'skyMid', 'cloudLit', 'cloudMid', 'cloudShade', 'waterDeep', 'waterLight', 'shadow', 'ground']);

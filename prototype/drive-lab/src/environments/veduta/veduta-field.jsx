@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { ContextualRail, useContextualControls } from '../../contextual-controls.jsx';
 import { DisclosureCaret } from '../../ui/disclosure-caret.jsx';
 import { useOutsideDismiss } from '../../ui/use-outside-dismiss.js';
-import { advanceAtlasFollowCamera, atlasMapPixelRatio, validAtlasPosition } from '../atlas/atlas-model.js';
+import { advanceAtlasFollowCamera, validAtlasPosition } from '../atlas/atlas-model.js';
 import { createVedutaLayer } from './veduta-layer.js';
 import { createVedutaFinish } from './veduta-finish.js';
 import { createVedutaAtmosphere } from './veduta-light.js';
 import { installVedutaPatterns } from './veduta-patterns.js';
-import { createVedutaStyle, normalizeVedutaPreferences, VEDUTA_COLORS, VEDUTA_PREFERENCE_KEY, VEDUTA_STYLES, VEDUTA_VEHICLES, vedutaCamera, vedutaCameraCentre, vedutaDotColor, vedutaMedium, vedutaPosition, vedutaStatus } from './veduta-model.js';
+import { createVedutaQuality } from './veduta-quality.js';
+import { refreshVedutaDepth, tuneVedutaTerrain } from './veduta-terrain.js';
+import { createVedutaStyle, normalizeVedutaPreferences, VEDUTA_COLORS, VEDUTA_PREFERENCE_KEY, VEDUTA_STYLES, VEDUTA_VEHICLES, vedutaCamera, vedutaCameraCentre, vedutaDotColor, vedutaIsNight, vedutaMedium, vedutaPosition, vedutaStatus } from './veduta-model.js';
 import '../../vendor-maplibre.css';
 import './veduta.css';
 
@@ -21,7 +23,7 @@ function applyMedium(map, preferences) {
   for (const layer of style.layers) if (map.getLayer(layer.id)) {
     for (const [property, value] of Object.entries(layer.paint ?? {})) map.setPaintProperty(layer.id, property, value);
   }
-  installVedutaPatterns(map, preferences.style);
+  installVedutaPatterns(map, preferences.style); refreshVedutaDepth(map);
   map.triggerRepaint();
 }
 
@@ -63,7 +65,8 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
     if (!canStart || !host.current) { onRenderer('Veduta · waiting for GPS'); return undefined; }
     let disposed = false, failed = false, map, frame, timer, loadTimer, lastFrame = 0, lastUi = 0, lastPose = '';
     let ready = false, terrain = false, failures = 0, tileFailure = false;
-    const failedTiles = new Set();
+    const failedTiles = new Set(), quality = createVedutaQuality(window.devicePixelRatio);
+    const lampsVisible = () => vedutaIsNight(displayed.current?.style);
     const fail = error => {
       if (disposed || failed) return;
       failed = true; cancelAnimationFrame(frame); onRuntimeError?.(error instanceof Error ? error : new Error('Veduta renderer unavailable'));
@@ -104,7 +107,9 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
         }
         // The 3D symbol is updated inside the same map render, including while stopped.
         const pose = `${point.longitude.toFixed(8)}:${point.latitude.toFixed(8)}:${Number.isFinite(point.heading) ? point.heading.toFixed(2) : 'unknown'}`;
-        if (move || pose !== lastPose) {
+        const drawn = Boolean(move) || pose !== lastPose, level = quality.sample(now, drawn);
+        if (level) { map.setPixelRatio(level.ratio); tuneVedutaTerrain(map, lampsVisible, level.mesh); }
+        if (drawn) {
           // The camera RAF owns this update. Cancel MapLibre's deferred second
           // RAF and draw the current pose now, as in the shared Atlas owner.
           map.triggerRepaint(); map.redraw(); lastPose = pose;
@@ -125,7 +130,7 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
         map = new maplibre.Map({ container: host.current, style: createVedutaStyle(current.preferences.style, current.theme.palette),
           center: [vedutaCameraCentre(p).longitude, vedutaCameraCentre(p).latitude], bearing: Number.isFinite(p.heading) ? p.heading : 0, ...camera,
           minZoom: 13, maxZoom: 19, maxPitch: 75, interactive: false, attributionControl: false,
-          canvasContextAttributes: { antialias: false }, pixelRatio: atlasMapPixelRatio(window.devicePixelRatio),
+          canvasContextAttributes: { antialias: false }, pixelRatio: quality.level.ratio,
           // Pinned MapLibre 6.7 forces a full symbol placement on every frame when
           // fadeDuration is 0. With the lamp layers that projected every lamp against
           // terrain each frame; the default lets placement run every 300ms in budgeted slices.
@@ -139,6 +144,7 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
         }, atmosphere);
         const mountLayer = () => {
           if (disposed) return;
+          tuneVedutaTerrain(map, lampsVisible, quality.level.mesh);
           displayed.current = { ...latest.current.preferences }; applyMedium(map, displayed.current);
           if (map.getLayer('veduta-illustration')) map.removeLayer('veduta-illustration');
           sceneLayerRef.current = layerFactory.current(); map.addLayer(sceneLayerRef.current); ready = true;

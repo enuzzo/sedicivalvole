@@ -1,4 +1,4 @@
-import { VEDUTA_STYLES, vedutaBaseStyle, vedutaIsNight } from './veduta-model.js';
+import { VEDUTA_STYLES, vedutaBaseStyle, vedutaHash, vedutaIsNight } from './veduta-model.js';
 import { VEDUTA_ANIME_FINISH_COLORS, VEDUTA_ANIME_FINISH_FRAGMENT } from './veduta-anime-finish.js';
 import { VEDUTA_CLOUDS } from './veduta-clouds.js';
 import { vedutaAtmosphereColors } from './veduta-light.js';
@@ -111,8 +111,14 @@ function shader(gl, type, source) {
   return object;
 }
 
+/** The hash the Anime finish used per pixel, tabulated once: 256 x 256 cells that repeat without a seam. */
+function vedutaGrain() {
+  const data = new Uint8Array(65536);
+  for (let i = 0; i < data.length; i++) data[i] = Math.floor(vedutaHash(i % 256, i >> 8) * 256);
+  return data;
+}
 const SHARED = ['landscape', 'resolution', 'pixelRatio', 'medium', 'marker', 'keepMarker', 'night'];
-const ANIME = [...SHARED.filter(name => name !== 'medium'), 'clouds', 'cloudSpan', 'golden', 'clock', 'waterLevel', 'groundLevel', 'inkOffset', 'inkScale',
+const ANIME = [...SHARED.filter(name => name !== 'medium'), 'clouds', 'grain', 'cloudSpan', 'golden', 'clock', 'waterLevel', 'groundLevel', 'inkOffset', 'inkScale',
   'eye', 'ray', 'rayU', 'rayV', 'disc', ...VEDUTA_ANIME_FINISH_COLORS];
 
 /**
@@ -120,7 +126,7 @@ const ANIME = [...SHARED.filter(name => name !== 'medium'), 'clouds', 'cloudSpan
  * Anime has its own, fed by the `atmosphere` the scenery layer keeps current (camera ray, light, water height, clouds).
  */
 export function createVedutaFinish(readPreferences, readPoint, onError, atmosphere = null) {
-  let texture, cloudTexture, cloudSource = null, vao, map, size = '', disposed = false, disabled = false, colors = null, colorKey = null;
+  let texture, cloudTexture, grainTexture, cloudSource = null, vao, map, size = '', disposed = false, disabled = false, colors = null, colorKey = null;
   const programs = {};
   const build = (gl, vertex, source, names) => {
     const fragment = shader(gl, gl.FRAGMENT_SHADER, source), program = gl.createProgram();
@@ -138,11 +144,18 @@ export function createVedutaFinish(readPreferences, readPoint, onError, atmosphe
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   };
+  const uploadGrain = gl => {
+    grainTexture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, grainTexture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, vedutaGrain()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  };
   const paintAnime = (gl, uniforms, medium) => {
     const { light } = atmosphere, key = `${medium}:${light.night}:${light.golden}`;
     if (key !== colorKey) { colors = vedutaAtmosphereColors(light, medium); colorKey = key; }
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, cloudTexture); uploadClouds(gl); gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(uniforms.clouds, 1); gl.uniform2f(uniforms.cloudSpan, VEDUTA_CLOUDS.degrees, VEDUTA_CLOUDS.elevation);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, cloudTexture); uploadClouds(gl);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, grainTexture); gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(uniforms.clouds, 1); gl.uniform1i(uniforms.grain, 2); gl.uniform2f(uniforms.cloudSpan, VEDUTA_CLOUDS.degrees, VEDUTA_CLOUDS.elevation);
     gl.uniform1f(uniforms.golden, light.golden); gl.uniform1f(uniforms.clock, atmosphere.clock);
     gl.uniform1f(uniforms.waterLevel, atmosphere.waterLevel ?? -9999); gl.uniform1f(uniforms.groundLevel, atmosphere.groundLevel ?? 0);
     gl.uniform2f(uniforms.inkOffset, atmosphere.ink[0], atmosphere.ink[1]); gl.uniform1f(uniforms.inkScale, atmosphere.ink[2]);
@@ -158,7 +171,7 @@ export function createVedutaFinish(readPreferences, readPoint, onError, atmosphe
       try {
         vertex = shader(gl, gl.VERTEX_SHADER, VERTEX);
         programs.shared = build(gl, vertex, VEDUTA_FINISH_FRAGMENT, SHARED);
-        if (atmosphere) { programs.anime = build(gl, vertex, VEDUTA_ANIME_FINISH_FRAGMENT, ANIME); cloudTexture = gl.createTexture(); }
+        if (atmosphere) { programs.anime = build(gl, vertex, VEDUTA_ANIME_FINISH_FRAGMENT, ANIME); cloudTexture = gl.createTexture(); uploadGrain(gl); }
         texture = gl.createTexture(); vao = gl.createVertexArray();
       } catch (error) { disabled = true; onError?.(error); }
       finally { if (vertex) gl.deleteShader(vertex); }
@@ -197,14 +210,14 @@ export function createVedutaFinish(readPreferences, readPoint, onError, atmosphe
       } catch (error) { disabled = true; onError?.(error); }
       finally {
         // Release our bindings. MapLibre restores its own tracked native state.
-        if (cloudTexture) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,null); gl.activeTexture(gl.TEXTURE0); }
+        if (cloudTexture) { for (const unit of [gl.TEXTURE1, gl.TEXTURE2]) { gl.activeTexture(unit); gl.bindTexture(gl.TEXTURE_2D,null); } gl.activeTexture(gl.TEXTURE0); }
         gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.bindTexture(gl.TEXTURE_2D,null);
         gl.useProgram(null); gl.bindVertexArray(null); gl.depthMask(true);
         gl.disable(gl.SCISSOR_TEST);
       }
     },
     onRemove(owner, gl) {
-      disposed = true; for (const item of [texture, cloudTexture]) if (item) gl.deleteTexture(item);
+      disposed = true; for (const item of [texture, cloudTexture, grainTexture]) if (item) gl.deleteTexture(item);
       for (const item of Object.values(programs)) gl.deleteProgram(item.program); if (vao) gl.deleteVertexArray(vao);
     },
   };
