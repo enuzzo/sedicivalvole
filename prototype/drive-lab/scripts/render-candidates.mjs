@@ -2,14 +2,18 @@
 //
 //   node scripts/render-candidates.mjs [--drive listen] [name ...]
 //
-// --solo drums|sub|mid|pad|stab|tine renders one part of the mix alone, to
-// balance parts by measurement. Writes renders/<name>-<drive>.wav, prints where every gear lands against the
+// --solo <part> renders one part of the mix alone, to balance parts by
+// measurement: drums|sub|mid|pad|stab|tine, or for the band
+// drums|bass|keys|lead|pluck|strings|choir. Writes renders/<name>-<drive>.wav, prints where every gear lands against the
 // car, and the cost of one second of audio.
 import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createBrakeDepth, DRIVES, drivenSeconds, speedAt, writeWav } from "./render-reference.mjs";
 import { CANDIDATES } from "../src/score/candidates/pieces.js";
 import { createRoadCore } from "../src/score/candidates/road-core.js";
+import { BAND_PARTS, createBandCore } from "../src/score/candidates/band-core.js";
+import { ROAD_FORM } from "../src/score/candidates/road-form.js";
+import { ROAD_SONG } from "../src/score/candidates/road-song.js";
 
 const RATE = 48000;
 const BLOCK = 128;
@@ -21,14 +25,19 @@ if (!legs) throw new Error(`unknown drive "${drive}"`);
 const soloAt = args.indexOf("--solo");
 const solo = soloAt < 0 ? null : args.splice(soloAt, 2)[1];
 const PARTS = ["drums", "sub", "mid", "pad", "stab", "tine"];
-if (solo && !PARTS.includes(solo)) throw new Error(`unknown part "${solo}"`);
+if (solo && ![...PARTS, ...BAND_PARTS].includes(solo)) throw new Error(`unknown part "${solo}"`);
 const only = (piece) => (solo ? { ...piece, mix: { ...piece.mix, riser: 0, crash: 0, ...Object.fromEntries(PARTS.filter((part) => part !== solo).map((part) => [part, 0])) } } : piece);
-const names = args.length ? args : Object.keys(CANDIDATES);
+const makers = {
+  ...Object.fromEntries(Object.entries(CANDIDATES).map(([name, { piece, plan }]) => [name, () => createRoadCore({ sampleRate: RATE, piece: only(piece), plan })])),
+  "fracture-band": () => createBandCore({ sampleRate: RATE, piece: ROAD_SONG, solo }),
+  "fracture-form": () => createBandCore({ sampleRate: RATE, piece: ROAD_FORM, solo }),
+};
+const names = args.length ? args : Object.keys(makers);
 const folder = fileURLToPath(new URL("../renders/", import.meta.url));
 await mkdir(folder, { recursive: true });
 
 for (const name of names) {
-  const core = createRoadCore({ sampleRate: RATE, piece: only(CANDIDATES[name].piece), plan: CANDIDATES[name].plan });
+  const core = makers[name]();
   const frames = Math.ceil(drivenSeconds(legs) * RATE);
   const left = new Float32Array(frames);
   const right = new Float32Array(frames);
@@ -47,10 +56,10 @@ for (const name of names) {
     left.set(l.subarray(0, count), start);
     right.set(r.subarray(0, count), start);
     const now = core.snapshot();
-    const mark = `${now.gearId}${now.turning ?? ""}`;
+    const mark = `${now.gearId}${now.turning ?? ""}${now.lead === undefined ? "" : now.phrase}`;
     if (mark !== previous) {
       previous = mark;
-      rows.push(`  ${(start / RATE).toFixed(1).padStart(5)} s ${kmh.toFixed(0).padStart(4)} km/h  ${now.turning ? `turn ${now.turning} (${now.turnKind})` : `${now.gearId} ${now.tempo.toFixed(0)} BPM ${now.section}`}`);
+      rows.push(`  ${(start / RATE).toFixed(1).padStart(5)} s ${kmh.toFixed(0).padStart(4)} km/h  ${now.turning ? `turn ${now.turning} (${now.turnKind})` : `${now.gearId} ${now.tempo.toFixed(0)} BPM ${now.role ? `${now.role}: ` : ""}${now.section}${now.lead === undefined ? "" : ` ${now.lead ?? "no lead"} ${now.form}`}`}`);
     }
   }
   const cost = (performance.now() - began) / 1000 / (frames / RATE);

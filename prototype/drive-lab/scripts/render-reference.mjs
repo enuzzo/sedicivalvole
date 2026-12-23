@@ -99,6 +99,11 @@ export const DRIVES = {
     [45, 8],
     [45, 8],
   ],
+  // Two minutes at one motorway speed: does the music still turn its pages?
+  cruise: [
+    [120, 12],
+    [120, 108],
+  ],
   // Urban driving only: the range a driver actually spends most time in.
   urban: [
     [0, 5],

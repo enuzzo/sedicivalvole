@@ -2144,3 +2144,67 @@ chosen yet. Code: `src/score/candidates/`; renders: `scripts/render-candidates.m
   otherwise that run is discarded.
 
 If the owner picks a wider range, section 3 and the tempo tests change with it.
+
+### The band: plan B kept, its player rebuilt — December 23, 2026
+
+The owner kept plan B's climb and rejected its instruments ("the drunk uncle at the
+keyboard"). `bake.js` computes instruments once from fixed seeds and plays them like
+samples (piano, electric piano, nylon guitar, strings, choir, one voice, a drum kit
+with several takes); `road-song.js` holds the tune; `band-core.js` performs it. No
+recording and no outside melody is used. Five versions were heard blind against plan
+B, in both orders, with an identical pair as control.
+
+- **The amateur is the solo keyboard line, not only its timbre.** A dry, bright, busy
+  line of keys was called amateur with three different instruments. Keys now only
+  accompany; the tune belongs to a distant voice, a warm synth and strings.
+- **One hook beats ten melodies.** Three notes, a leap up and a sigh of one step down,
+  stay the same while the harmony walks under them. Empty bars belong to the echo, and
+  every other page has no tune.
+- **A run up a scale at every gear is a tic**, like the riser before it. The turn is
+  now carried by the pulse, air and rising harmony.
+- **A climb without its pulse is heard as a brake.** Kick and shaker go on under it.
+- **Portamento is for one interval.** Slides on every note, in the lead or the bass,
+  were called comical. Only the sigh slides; the bass does not at high speed.
+- **The accompanist gives way.** `makeRoom()` moves an inner voice that would sit a
+  semitone or a minor ninth from the tune; a test holds it at 30, 70 and 125 km/h.
+- **The road picks the page.** Accelerating favours rising sections and brings a
+  resting tune in; slowing favours falling ones; a held speed turns a page about every
+  eleven seconds, including a bridge without drums.
+
+Open: the bank is 60 MB of raw audio and takes 3 to 4 s to bake on a Mac, so the app
+would need a compressed, prebuilt bank. Nothing has been heard in the car.
+
+### Tempo stops at 130, the form takes over — December 23, 2026
+
+The owner took the band as the reference and heard the rhythm around 130 as unnatural
+against the chords: 130 BPM at 130 km/h is enough, and above that the piece should gain
+structure, not speed. `road-form.js` does it; the reference renders unchanged.
+
+- **Watch the seconds per chord, not only the BPM.** On plan B a chord lasted 2.9 s at
+  84 BPM and 1.8 s at 130, over a groove written for 112, then jumped to 3.2 s at 150.
+  Verse and chorus chords now never last less than 2 s; only the pre-chorus hurries.
+- **Speed can choose the place in the song.** Accelerating calls the pre-chorus,
+  reaching the speed lands on the chorus, easing off turns to a falling page.
+- **Loud is not enough for a build.** The pre-chorus was already the loudest passage
+  and was still heard as a dip until the tune climbed with it.
+- **Take away before the chorus what the chorus brings**: pads and choir stay out of
+  the pre-chorus.
+- **Compare in both orders.** Blind preference on the varied drive followed the order
+  of the files; only the two minutes at 120 km/h favoured the form in both orders.
+
+Open: the reference still conveys acceleration more physically, and no listener has
+called either chorus unforgettable.
+
+The owner then chose the form ("canzone fino a 130") and rejected its bass as out of
+tune, too loud and apart from the band. Measurement agreed on all three.
+
+- **A detuned bass is a sour bass.** The two saws sat 12 to 18 cents above their own
+  sub. Churn suits a drum and bass drop, not a song: the new bass is one baked string
+  and one sine at the same pitch, partials within 3 cents, held by a test.
+- **Balance the low middle, not only the total.** Between 120 and 300 Hz the bass was
+  about 10 dB over keys and strings. It is 6 dB lower, and the chords' high-pass opens
+  to meet it.
+- **No chromatic approach notes held in the low register.** The new lines play roots,
+  thirds, fifths and octaves only.
+- **A part under comparison needs its own random hand**, or changing it also changes
+  which chords are heard at that second.
