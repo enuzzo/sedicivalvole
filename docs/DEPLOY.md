@@ -119,6 +119,7 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 | Date | Record | Build |
 | --- | --- | --- |
+| 2026-12-23 23:42 | [Veduta Anime redrawn](#veduta-anime-redrawn--2026-12-23) | `20261223-2337.4dbd5e4` |
 | 2026-12-23 20:27 | [FRACTURE becomes a band](#fracture-becomes-a-band--2026-12-23) | `20261223-2018.3ec1f3d` |
 | 2026-12-23 14:42 | [Immediate response and steadier scores](#immediate-response-and-steadier-scores--2026-12-23) | `20261223-1434.c1b8b93` |
 | 2026-11-07 19:45 | [Combustion voices v8](#combustion-voices-v8--2026-11-07) | `20261107-1937.722ae72` |
@@ -346,6 +347,34 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 Earlier records, from [Night Instrument interface](archive/DEPLOY-HISTORY-2026-09-24.md#night-instrument-interface--2026-09-24)
 back, are kept verbatim in the archive.
+
+### Veduta Anime redrawn — 2026-12-23
+
+Canonical `20261223-2337.4dbd5e4`, VERSION `0.0.0`, published from `main`: the Anime
+[redraw](VEDUTA-ART-2026-12-23.md) the owner chose, with readable footpaths, and the
+[work for the car's own GPU](VEDUTA-PERFORMANCE-2026-12-23.md).
+
+**Gates.** Built with `SEDICIVALVOLE_NO_LOCAL_ENV=1`. The whole suite passes, 1,265 of
+1,265; text fit 14/14; visual 16/16 with no baseline changed; documentation 8/8; package
+identity 842; no secrets in the unpublished commits. The Mac was heavily loaded: text fit
+timed out twice and visual three times before passing on the compiled build, visual with
+longer readiness limits and the same comparison threshold.
+
+**Publication.** Read-only preflight passes with zero conflicted copies.
+Preserve-existing publication uploaded 49 files / 6,917,650 bytes, reused 833 static
+files and all 29 recordings, and reported `ROOT_UPLOAD_ONLY`.
+
+**Canonical checks.** Bare and cache-busted roots are HTTP 200, proxy MISS, identical,
+with the build marker. Main JS/CSS, the bake worker, the audio worklets and the two LAB
+copies match local SHA-256. `/lab/` answers 200. Anime draws live by day and night from
+a simulated position, first parked and then at 100 km/h, with the diagnostic endpoint and
+analytics blocked in the checking browser; the only console error is that block. Moving,
+the canvas climbs from 966 × 751 to the display's full 1182 × 919 in both appearances.
+Postflight reports `remote_writes=NONE`. Rollback tag
+`pre-anime-20261223` → `ed496fc`.
+
+**Still open.** Everything in the car: frame rate, the sharpness it settles at, and
+readability in sunlight and at night.
 
 ### FRACTURE becomes a band — 2026-12-23
 

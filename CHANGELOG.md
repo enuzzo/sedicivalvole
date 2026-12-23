@@ -1293,3 +1293,5 @@ No dated releases exist yet.
 - 2026-12-23 23:10 `[9690a48]`: Veduta's Anime style is redrawn, the owner's choice on matched captures: painted clouds, light that follows the hour with cast shadows, reflecting water, varied houses, denser crowns and a moonlit night. Footpaths, lost in the first version, are readable again. Manga and Watercolor keep their look.
 
 - 2026-12-23 23:25 `[f010c4c]`: Veduta is lighter and sharper for the car's integrated GPU. Vertices per frame fall from 4.6 to 2.8 million by day and 2.9 at night, and resolution now follows the frames really drawn, from 1.0 up to the display's own ratio. Not yet confirmed in the car.
+
+- 2026-12-23 23:42 `[4dbd5e4]` `build 20261223-2337.4dbd5e4`: Published the Anime redraw and Veduta's work for the car's GPU. 49 files / 6,917,650 bytes uploaded; canonical files match the local build; Anime draws live by day and night. Rollback tag `pre-anime-20261223` → `ed496fc`. Still open: everything in the car.

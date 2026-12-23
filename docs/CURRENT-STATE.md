@@ -11,9 +11,9 @@ the [DEPLOY release table](DEPLOY.md#release-table).
 ## Live release
 
 - Canonical [https://sedicivalvole.app/](https://sedicivalvole.app/): the last
-  recorded publication is **20261223-2018.3ec1f3d** (December 23: FRACTURE is now
-  one song played by a band the browser computes), with its checks in
-  [DEPLOY](DEPLOY.md#fracture-becomes-a-band--2026-12-23). The
+  recorded publication is **20261223-2337.4dbd5e4** (December 23: Veduta's Anime
+  redraw and its work for the car's GPU, after FRACTURE's band the same day), with
+  its checks in [DEPLOY](DEPLOY.md#veduta-anime-redrawn--2026-12-23). The
   Veduta real-car trial of October 23 remains part of it.
 - **In the repository, not in the app:** the first three climbs of FRACTURE, and
   NIGHTCAST and LOWTIDE, waiting for the owner's choice. The jungle FRACTURE that was

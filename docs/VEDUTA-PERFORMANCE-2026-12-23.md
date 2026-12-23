@@ -68,6 +68,8 @@ it settles at 1.0 and recovers a 16.7ms median.
 - No desktop number here is a Tesla number. The Mac GPU showed no difference for the
   noise table (0.10ms either way); that saving is reasoned from the hardware, where
   sine is a slow instruction, not measured.
+- The 28 m/s sample starts in Lugano and ends over open water, a lighter scene than
+  a city. The same route served before and after, but a dense city at speed is untested.
 - Headless Chrome does not wait for the GPU. That is why `--fill` exists.
 - Native city blocks are now the second largest cost and were left alone.
 - Only a drive can settle it. After one, read `canvasWidth` in the diagnostics:
