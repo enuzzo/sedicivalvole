@@ -71,13 +71,13 @@ export function vedutaImageId(kind, medium) { return `veduta-${kind}-${String(me
 export const VEDUTA_LAMP = '#ffd27e';
 
 export const VEDUTA_PAINT = Object.freeze({
-  // `lane` separates footpaths from streets, `mark` paints centre lines, `meadow` and `canopy` tint the brush tiles.
-  Anime: { ground: '#e8dfc3', grass: '#93c268', forest: '#4d9a5f', water: '#2a90ba', road: '#a7a9ab', casing: '#f3ecd8', lane: '#eadfbd', mark: '#f7f1df', wall: '#f4ecdf', roof: '#d3a18a', ink: '#495f56', sky: '#5fb0e8', horizon: '#c4dff0', shade: '#4b8a86', glow: '#f6efc4', rock: '#c9c6bf', sand: '#f4e7c0', snow: '#f1f7fb' },
+  // `lane` separates footpaths from streets and must read on both ground and grass, `mark` paints centre lines, `meadow` and `canopy` tint the brush tiles.
+  Anime: { ground: '#e8dfc3', grass: '#93c268', forest: '#4d9a5f', water: '#2a90ba', road: '#a7a9ab', casing: '#f3ecd8', lane: '#c6b490', mark: '#f7f1df', wall: '#f4ecdf', roof: '#d3a18a', ink: '#495f56', sky: '#5fb0e8', horizon: '#c4dff0', shade: '#4b8a86', glow: '#f6efc4', rock: '#c9c6bf', sand: '#f4e7c0', snow: '#f1f7fb' },
   Manga: { ground: '#f4f1e7', grass: '#d8d7c9', forest: '#84897f', water: '#aeb7b3', road: '#faf8ef', casing: '#777b70', wall: '#f3f0e5', roof: '#90948c', ink: '#3b423d', sky: '#e0e5df', horizon: '#f2f0e5' },
   Watercolor: { ground: '#ede5cc', grass: '#b4c58b', forest: '#86a88a', water: '#8dc5ce', road: '#f7f2e6', casing: '#9a9883', wall: '#ede0c8', roof: '#c7a28c', ink: '#8a9688', sky: '#b8d8e6', horizon: '#eee9d6' },
   // Lanterne (owner-selected October 24): Codex composition, Magnific ground
   // luminance. Dark streets and plazas; light comes from windows and lamp pools.
-  'Anime Night': { ground: '#242a43', grass: '#1c3836', forest: '#12282a', water: '#0c2348', road: '#2b3149', casing: '#171b2c', lane: '#262b40', mark: '#3c4258', wall: '#2b304a', roof: '#33283a', ink: '#0b0f1c', sky: '#0d1230', horizon: '#262a56', shade: '#0b1524', glow: '#2b3350', rock: '#2f3550', sand: '#30334a', snow: '#5a6a94' },
+  'Anime Night': { ground: '#242a43', grass: '#1c3836', forest: '#12282a', water: '#0c2348', road: '#2b3149', casing: '#171b2c', lane: '#3b425e', mark: '#3c4258', wall: '#2b304a', roof: '#33283a', ink: '#0b0f1c', sky: '#0d1230', horizon: '#262a56', shade: '#0b1524', glow: '#2b3350', rock: '#2f3550', sand: '#30334a', snow: '#5a6a94' },
   'Manga Night': { ground: '#1b1d22', grass: '#24262b', forest: '#33363b', water: '#2a2d33', road: '#25282d', casing: '#585c64', wall: '#2c2f35', roof: '#3a3e45', ink: '#c9cdd3', sky: '#0e0f12', horizon: '#24262c' },
   'Watercolor Night': { ground: '#272a3a', grass: '#25332e', forest: '#1d2a24', water: '#18243c', road: '#323648', casing: '#454859', wall: '#36384a', roof: '#382a2e', ink: '#131624', sky: '#121831', horizon: '#33304f' },
 });
@@ -139,8 +139,8 @@ export function createVedutaStyle(styleName = 'Anime', palette) {
     { id: 'veduta-relief', type: 'hillshade', source: 'veduta-shading', paint: { 'hillshade-exaggeration': name === 'Manga' ? 0.28 : name === 'Anime' ? 0.55 : 0.45, 'hillshade-shadow-color': c.shade ?? c.forest, 'hillshade-highlight-color': c.glow ?? c.ground, 'hillshade-accent-color': c.ink } },
     { id: 'veduta-water', type: 'fill', source: 'openfreemap', 'source-layer': 'water', paint: { 'fill-color': c.water } },
     line('veduta-road-casing', streets, c.casing, [1, 9, 38], 0.7),
-    line('veduta-lane-casing', lanes, c.casing, [1, 9, 38], name === 'Anime' ? 0 : 0.7),
-    line('veduta-lanes', lanes, c.lane ?? c.road, name === 'Anime' ? [0.3, 2.6, 13] : [0.5, 7, 34]),
+    line('veduta-lane-casing', lanes, c.casing, name === 'Anime' ? [0.6, 5.6, 25] : [1, 9, 38], 0.7),
+    line('veduta-lanes', lanes, c.lane ?? c.road, name === 'Anime' ? [0.4, 4.2, 20] : [0.5, 7, 34]),
     line('veduta-roads', streets, c.road, [0.5, 7, 34]),
     { ...line('veduta-road-marks', mainRoads, c.mark ?? c.road, [0, 0.7, 3], name === 'Anime' ? 0.9 : 0), minzoom: 15 },
     // Street-lamp light: map-aligned pools on the asphalt plus a small lamp head,
