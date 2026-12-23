@@ -2,6 +2,7 @@ import { registerSessionCache } from "./session/register-cache.js";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.jsx";
+import { InstrumentBoundary } from "./app/panel-boundary.jsx";
 import "./styles.css";
 import "./phone-cockpit.css";
 import "./motion/motion.css";
@@ -15,7 +16,7 @@ const Surface = phoneCompanion ? React.lazy(() => import("./remote/phone.jsx").t
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <React.Suspense fallback={<p>Loading…</p>}><Surface /></React.Suspense>
+    <InstrumentBoundary><React.Suspense fallback={<p>Loading…</p>}><Surface /></React.Suspense></InstrumentBoundary>
   </React.StrictMode>,
 );
 

@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { onDemand, PanelBoundary } from '../../app/panel-boundary.jsx';
 import { ATLAS_SPEED_BANDS } from './atlas-model.js';
 import { altitudeTraceRange, chartAltitudeSource, chartAltitudeValue, sessionStatsSnapshot, sessionRuntimeSnapshot, chartTraceSegments } from './session-stats.js';
 
 const duration = ms => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 const value = (n, suffix = '') => Number.isFinite(n) ? `${Math.round(n)}${suffix}` : '—';
-const SessionReportPanel = lazy(() => import('../../reports/session-report-panel.jsx'));
+const SessionReportPanel = onDemand(() => import('../../reports/session-report-panel.jsx'));
 
 function Trace({ samples, kind = 'journey' }) {
   const ref = useRef(null);
@@ -116,7 +117,7 @@ export default function StatsPanel({ journeyRef, networkHistoryRef, readSystem, 
     refresh();const timer = setInterval(refresh, 2000);return () => clearInterval(timer);
   }, [journeyRef, networkHistoryRef, readSystem, range]);
   if (!snapshot) return null;
-  if (reportSource) return <Suspense fallback={<p>Loading session export…</p>}><SessionReportPanel source={reportSource} onClose={() => setReportSource(null)} /></Suspense>;
+  if (reportSource) return <PanelBoundary label="SESSION EXPORT" titleId="stats-title" panel={SessionReportPanel} onClose={() => setReportSource(null)}><Suspense fallback={<p>Loading session export…</p>}><SessionReportPanel source={reportSource} onClose={() => setReportSource(null)} /></Suspense></PanelBoundary>;
   const { stats: s, samples, network, system, terrain } = snapshot;
   const runtime = sessionRuntimeSnapshot(system);
   return <>

@@ -171,6 +171,7 @@ import {
 import { APP_BUILD, APP_COMMIT, APP_VERSION } from "./app/build-info.js";
 import { ModeSelector, MusicControl, PaletteControl, VisualControl, displayLabel } from "./app/footer-controls.jsx";
 import { EnvironmentErrorBoundary, FieldFailure } from "./app/field-failure.jsx";
+import { onDemand, PanelBoundary } from "./app/panel-boundary.jsx";
 import { DialogSurface } from "./app/dialog-surface.jsx";
 import { NetworkControl } from "./app/network-control.jsx";
 import { GpsHelpPopover } from "./app/gps-help-popover.jsx";
@@ -187,7 +188,7 @@ import { DiscoverPanel } from "./app/discover-panel.jsx";
  * the arrangement plays. The previous list named voices the engine does not
  * have and described a synth it no longer runs.
  */
-const StatsPanel = lazy(() => import("./environments/atlas/stats-panel.jsx"));
+const StatsPanel = onDemand(() => import("./environments/atlas/stats-panel.jsx"));
 const SCORE_VOICES = [
   { id: "kick", label: "KICK", note: "Round body, short click" },
   { id: "snare", label: "SNARE", note: "Shell, wires and a little room" },
@@ -4591,8 +4592,8 @@ export function App() {
       ) : null}
 
       {statsOpen ? <DialogSurface className="stats-dialog" labelledBy="stats-title" onClose={() => setStatsOpen(false)}>
-        <Suspense fallback={<p>Loading session statistics…</p>}><StatsPanel journeyRef={atlasSessionJourneyRef} networkHistoryRef={networkQualityHistoryRef}
-          readSystem={readStatsSystem} onClose={() => setStatsOpen(false)} /></Suspense>
+        <PanelBoundary label="STATS" titleId="stats-title" panel={StatsPanel} onClose={() => setStatsOpen(false)}><Suspense fallback={<p>Loading session statistics…</p>}><StatsPanel journeyRef={atlasSessionJourneyRef} networkHistoryRef={networkQualityHistoryRef}
+          readSystem={readStatsSystem} onClose={() => setStatsOpen(false)} /></Suspense></PanelBoundary>
       </DialogSurface> : null}
       {atlasPlace ? <DialogSurface className="atlas-article-dialog" labelledBy="atlas-article-title" onClose={() => setAtlasPlace(null)}>
         <header className="stats-heading"><div><small>DISCOVER · WIKIPEDIA</small><h2 id="atlas-article-title">{atlasPlace.title}</h2></div><button data-dialog-initial-focus onClick={() => setAtlasPlace(null)}>Back to Atlas</button></header>
@@ -4601,7 +4602,7 @@ export function App() {
 
       {passengerAtlasOpen && !statsOpen ? <DialogSurface className="passenger-atlas-dialog" inert={Boolean(atlasPlace)} labelledBy="passenger-atlas-title" onClose={() => setPassengerAtlasOpen(false)}>
         <h2 id="passenger-atlas-title" className="visually-hidden">Atlas passenger map</h2><button className="passenger-atlas-close" data-dialog-initial-focus onClick={() => setPassengerAtlasOpen(false)}>Back to Engine</button>
-        <Suspense fallback={<p>Loading Atlas…</p>}><AtlasField key={environmentAttempt} speed={speed} theme={theme} position={mapPosition} positionSamplesRef={atlasPositionSamplesRef} sessionJourneyRef={atlasSessionJourneyRef} reducedMotion={reducedMotion} effect={null} demoRequestToken={atlasDemoRequest} mapAppearance={atlasMapAppearance} appearance={appearanceResolution.appearance} onMapAppearanceChange={setAtlasMapAppearance} onReadPlace={setAtlasPlace} onRenderer={setRenderer} onFrame={recordRenderedFrame} onRuntimeError={handleEnvironmentError} /></Suspense>
+        <EnvironmentErrorBoundary key={environmentAttempt} label="Atlas" recovery={environmentRecovery} onError={handleEnvironmentError}><Suspense fallback={<p>Loading Atlas…</p>}><AtlasField key={environmentAttempt} speed={speed} theme={theme} position={mapPosition} positionSamplesRef={atlasPositionSamplesRef} sessionJourneyRef={atlasSessionJourneyRef} reducedMotion={reducedMotion} effect={null} demoRequestToken={atlasDemoRequest} mapAppearance={atlasMapAppearance} appearance={appearanceResolution.appearance} onMapAppearanceChange={setAtlasMapAppearance} onReadPlace={setAtlasPlace} onRenderer={setRenderer} onFrame={recordRenderedFrame} onRuntimeError={handleEnvironmentError} /></Suspense></EnvironmentErrorBoundary>
       </DialogSurface> : null}
       {discoverOpen ? (
         <DiscoverPanel
