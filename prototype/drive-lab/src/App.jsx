@@ -2055,6 +2055,9 @@ export function App() {
       storage = false;
     }
 
+    // Location never waits for sound: a stuck audio device, a slow score or a
+    // hanging stream used to leave the car standing still.
+    startGps();
     try {
       audioRef.current = createAudioEngine(
         triggerPulse,
@@ -2153,7 +2156,6 @@ export function App() {
         });
       }
     }
-    startGps();
     const display = readDisplaySnapshot("harness-start");
     const connection = navigator.connection ?? navigator.mozConnection ?? navigator.webkitConnection;
     const context = audioRef.current?.context;
