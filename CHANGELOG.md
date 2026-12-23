@@ -1283,7 +1283,7 @@ No dated releases exist yet.
 
 - 2026-12-23 20:01 `[720f4e3]`: Added the band as a FRACTURE candidate: seventeen instruments computed from fixed seeds, one written hook, a verse-and-chorus form that takes over where the tempo stops at 130 BPM, and a round bass in tune with its sub. No change to the app.
 
-- 2026-12-23 20:40 `[pending]`: FRACTURE in the app is now that song, the owner's choice after listening. It replaces the jungle score, whose core stays in the repository, unbundled, as a way back.
+- 2026-12-23 20:40 `[ba9bcce]`: FRACTURE in the app is now that song, the owner's choice after listening. It replaces the jungle score, whose core stays in the repository, unbundled, as a way back.
   - **No download.** The browser computes the instruments in a worker while the Intro is open; the music never waits for them, and a failed worker falls back to JUNCTION. 27 MB in memory, 1.3 s in Chrome on the owner's Mac; the time on a Tesla is not measured.
   - **Sound.** The app's render differs from the approved one at -65 dB. On the same drive it reads -17.0 LUFS against -16.7 for the old score, and uses 3.7% of one core at 125 km/h against 5.6%.
   - **Interface.** FRACTURE's description, tempo and voice preview say what now plays. The protected LAB carries the worker too, and the deploy script admits it.
