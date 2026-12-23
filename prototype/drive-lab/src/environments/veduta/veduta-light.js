@@ -37,7 +37,7 @@ export function vedutaLight(point, at, night = false) {
 const hex = value => value.match(/\w\w/g).map(pair => parseInt(pair, 16) / 255);
 const mix = (a, b, t) => a.map((value, i) => value + (b[i] - value) * t);
 const NOON = { skyTop: '#2f86d6', skyMid: '#74bdec', cloudLit: '#fffdf6', cloudMid: '#dfe8f4', cloudShade: '#a9bfdf', waterDeep: '#1c7ba6', waterLight: '#4fb8cf', shadow: '#8d97c9' };
-const GOLDEN = { skyTop: '#4a78bd', skyMid: '#f0c49a', cloudLit: '#fff0d2', cloudMid: '#f6c3a2', cloudShade: '#a68cb4', waterDeep: '#2a6b93', waterLight: '#d9a98a', shadow: '#8a7fc0' };
+const GOLDEN = { skyTop: '#4a78bd', skyMid: '#f0c49a', cloudLit: '#fff0d2', cloudMid: '#f6c3a2', cloudShade: '#a68cb4', waterDeep: '#2b6c99', waterLight: '#6d9fb6', shadow: '#8a7fc0' };
 const NIGHT = { skyTop: '#0b1236', skyMid: '#25306a', cloudLit: '#9fb0dd', cloudMid: '#4d5b93', cloudShade: '#222b5a', waterDeep: '#0b1a3a', waterLight: '#1d3a68', shadow: '#ffffff' };
 
 /** Display-space colours of the painted sky, water and shadow for one light. */

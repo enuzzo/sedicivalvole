@@ -189,53 +189,51 @@ export function* createVedutaSceneryJob({ map, maplibre, point, origin, scale, s
     yield; rankedBuildings.sort((a, b) => a.distance - b.distance);
     for (const { feature, rings } of rankedBuildings) {
       if (buildings.length >= 450) break;
-      {
+      yield;
+      const key = `${feature.id ?? ''}:${feature.properties?.render_height}:${rings[0]?.length}:${rings[0]?.[0]?.join(',')}`;
+      if (unique.has(key) || !rings[0]?.length) continue;
+      unique.add(key);
+      const ring = vedutaCounterClockwiseRing(rings[0].slice(0, -1).map(local));
+      if (!ring.length || !near(ring[0])) continue;
+      const geo = rings[0][0], elevation = map.queryTerrainElevation(geo);
+      if (!Number.isFinite(elevation)) continue;
+      buildings.push(rings);
+      const height = Math.max(2, Math.min(250, Number(feature.properties?.render_height) || 5));
+      const base = Math.max(0, Number(feature.properties?.render_min_height) || 0) + elevation;
+      const top = elevation + height + 0.28;
+      if (anime) {
+        // MapLibre stands a polygon on the ground height of its mean vertex; the drawn house must cover it.
+        const level = meanElevation(rings) ?? elevation, roofline = level + height + 0.28;
+        const holes = rings.slice(1).map(hole => vedutaCounterClockwiseRing(hole.slice(0, -1).map(local)).reverse()).filter(hole => hole.length > 2);
+        const seed = vedutaHash(geo[0] * 1000, geo[1] * 1000), seed2 = vedutaHash(geo[1] * 1700, geo[0] * 900), drape = p => ground(p, level);
+        const floating = Number(feature.properties?.render_min_height) > 0;
+        // On a slope the walls reach down to the lowest corner instead of floating over it.
+        const foot = floating ? base - elevation + level : Math.max(level - 9.5, Math.min(level, ...ring.map(drape)) - 0.4);
+        pushVedutaHouse(houses, { ring: vedutaOffsetRing(ring, -0.4) ?? ring, holes, base: foot, top: roofline, seed, seed2 });
         yield;
-        const key = `${feature.id ?? ''}:${feature.properties?.render_height}:${rings[0]?.length}:${rings[0]?.[0]?.join(',')}`;
-        if (unique.has(key) || !rings[0]?.length) continue;
-        unique.add(key);
-        const ring = vedutaCounterClockwiseRing(rings[0].slice(0, -1).map(local));
-        if (!ring.length || !near(ring[0])) continue;
-        const geo = rings[0][0], elevation = map.queryTerrainElevation(geo);
-        if (!Number.isFinite(elevation)) continue;
-        buildings.push(rings);
-        const height = Math.max(2, Math.min(250, Number(feature.properties?.render_height) || 5));
-        const base = Math.max(0, Number(feature.properties?.render_min_height) || 0) + elevation;
-        const top = elevation + height + 0.28;
-        if (anime) {
-          // MapLibre stands a polygon on the ground height of its mean vertex; the drawn house must cover it.
-          const level = meanElevation(rings) ?? elevation, roofline = level + height + 0.28;
-          const holes = rings.slice(1).map(hole => vedutaCounterClockwiseRing(hole.slice(0, -1).map(local)).reverse()).filter(hole => hole.length > 2);
-          const seed = vedutaHash(geo[0] * 1000, geo[1] * 1000), seed2 = vedutaHash(geo[1] * 1700, geo[0] * 900), drape = p => ground(p, level);
-          const floating = Number(feature.properties?.render_min_height) > 0;
-          // On a slope the walls reach down to the lowest corner instead of floating over it.
-          const foot = floating ? base - elevation + level : Math.max(level - 9.5, Math.min(level, ...ring.map(drape)) - 0.4);
-          pushVedutaHouse(houses, { ring: vedutaOffsetRing(ring, -0.4) ?? ring, holes, base: foot, top: roofline, seed, seed2 });
-          yield;
-          if (!night) pushVedutaShadow(houses, { ring, holes, height: height + 1, cast, ground: drape });
-          else pushVedutaSpill(houses, { ring, strength: 0.35 + seed * 0.65, ground: drape });
-          continue;
-        }
-        const variation = 0.9 + vedutaHash(geo[0] * 1000, geo[1] * 1000) * 0.18;
-        const wall = new THREE.Color(c.wall).multiplyScalar(variation), roof = new THREE.Color(c.roof).multiplyScalar(variation);
-        for (let i = 0; i < ring.length; i++) {
-          if (i % 32 === 0) yield;
-          const a = ring[i], b = ring[(i + 1) % ring.length], width = Math.hypot(b[0] - a[0], b[1] - a[1]);
-          for (const [xy, z, tex] of [[a, base, [0, 0]], [b, base, [width, 0]], [a, top, [0, height]], [a, top, [0, height]], [b, base, [width, 0]], [b, top, [width, height]]]) push([xy[0], xy[1], z], tex, wall);
-        }
-        const outer = ring.map(p => new THREE.Vector2(...p));
-        const holes = rings.slice(1).map(hole => hole.slice(0, -1).map(p => new THREE.Vector2(...local(p))));
-        const vertices = [...outer, ...holes.flat()];
-        let triangles = 0;
-        for (const triangle of THREE.ShapeUtils.triangulateShape(outer, holes)) {
-          if (++triangles % 32 === 0) yield;
-          for (const index of triangle) { const v = vertices[index]; push([v.x, v.y, top], [0, 0], roof); }
-        }
-        const pitched = rings.length === 1 ? vedutaRoofFacets(ring, top + 0.02) : null;
-        if (pitched) {
-          for (const half of pitched.halves) for (let i = 1; i < half.length - 1; i++) for (const p of [half[0], half[i], half[i + 1]]) push(p, [0, 0], roof);
-          for (const triangle of pitched.gables) for (const p of triangle) push(p, [0, 0], wall);
-        }
+        if (!night) pushVedutaShadow(houses, { ring, holes, height: height + 1, cast, ground: drape });
+        else pushVedutaSpill(houses, { ring, strength: 0.35 + seed * 0.65, ground: drape });
+        continue;
+      }
+      const variation = 0.9 + vedutaHash(geo[0] * 1000, geo[1] * 1000) * 0.18;
+      const wall = new THREE.Color(c.wall).multiplyScalar(variation), roof = new THREE.Color(c.roof).multiplyScalar(variation);
+      for (let i = 0; i < ring.length; i++) {
+        if (i % 32 === 0) yield;
+        const a = ring[i], b = ring[(i + 1) % ring.length], width = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        for (const [xy, z, tex] of [[a, base, [0, 0]], [b, base, [width, 0]], [a, top, [0, height]], [a, top, [0, height]], [b, base, [width, 0]], [b, top, [width, height]]]) push([xy[0], xy[1], z], tex, wall);
+      }
+      const outer = ring.map(p => new THREE.Vector2(...p));
+      const holes = rings.slice(1).map(hole => hole.slice(0, -1).map(p => new THREE.Vector2(...local(p))));
+      const vertices = [...outer, ...holes.flat()];
+      let triangles = 0;
+      for (const triangle of THREE.ShapeUtils.triangulateShape(outer, holes)) {
+        if (++triangles % 32 === 0) yield;
+        for (const index of triangle) { const v = vertices[index]; push([v.x, v.y, top], [0, 0], roof); }
+      }
+      const pitched = rings.length === 1 ? vedutaRoofFacets(ring, top + 0.02) : null;
+      if (pitched) {
+        for (const half of pitched.halves) for (let i = 1; i < half.length - 1; i++) for (const p of [half[0], half[i], half[i + 1]]) push(p, [0, 0], roof);
+        for (const triangle of pitched.gables) for (const p of triangle) push(p, [0, 0], wall);
       }
     }
     if (anime && houses.position.length) {
@@ -410,8 +408,8 @@ function* plantVedutaCrowns({ treePlaces, style, night, cast, ground, houses, wo
       if (slender) { dummy.position.set(x, y, tree.z + size * (0.75 + lobe * 0.42)); dummy.scale.set(size * (0.27 - lobe * 0.05), size * (0.27 - lobe * 0.05), size * (0.62 - lobe * 0.06)); }
       else if (high) { dummy.position.set(x, y, tree.z + size * (0.52 + lobe * 0.46)); dummy.scale.set(size * (0.50 - lobe * 0.135), size * (0.50 - lobe * 0.135), size * 0.44); }
       else {
-        const wide = lobe ? 0.40 + second * 0.1 : 0.52 + tree.seed * 0.12;
-        dummy.position.set(x + (lobe ? Math.cos(angle) * size * 0.34 : 0), y + (lobe ? Math.sin(angle) * size * 0.34 : 0), tree.z + size * (lobe ? 0.80 + (lobe - 1) * 0.14 : 1.14));
+        const wide = lobe ? 0.42 + second * 0.12 : 0.50 + tree.seed * 0.12;
+        dummy.position.set(x + (lobe ? Math.cos(angle) * size * 0.42 : 0), y + (lobe ? Math.sin(angle) * size * 0.42 : 0), tree.z + size * (lobe ? 0.80 + (lobe - 1) * 0.16 : 1.16));
         dummy.scale.set(size * wide, size * wide, size * wide * 0.86);
       }
       dummy.rotation.z = angle; dummy.updateMatrix(); canopy.setMatrixAt(i * 3 + lobe, dummy.matrix);

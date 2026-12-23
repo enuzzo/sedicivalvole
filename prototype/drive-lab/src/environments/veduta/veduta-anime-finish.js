@@ -71,7 +71,7 @@ vec3 lake(vec3 d,float fog,vec2 texel){
     float step_=float(i+1);reach=(step_*step_*1.55+1.5)*pixelRatio;
     vec2 q=uv+vec2(0.,reach*texel.y);if(q.y>.999)break;
     land=at(q);
-    if(open(land)>.5)break;
+    if(open(land)>.5||(keepMarker>.5&&distance(q*resolution/pixelRatio,marker)<8.))break;
     if(wet(land.rgb,skip)<.5){
       float middle=(last+reach)*.5;if(wet(at(uv+vec2(0.,middle*texel.y)).rgb,skip)<.5)reach=middle;else last=middle;
       float edge=(last+reach)*.5;
@@ -92,7 +92,7 @@ vec3 lake(vec3 d,float fog,vec2 texel){
   // Glints gather on the path below the sun or the moon.
   vec2 flat_=normalize(d.xy),toward=normalize(disc.xy);float path=pow(max(dot(flat_,toward),0.),night>.5?90.:26.);
   float glint=smoothstep(.73,.79,ripple)*smoothstep(.40,.62,broad);
-  c=mix(c,night>.5?vec3(.72,.78,.95):vec3(1.,.99,.93),glint*(night>.5?.10+path*.75:.34+path*.55)*(1.-smoothstep(900.,3200.,range)*.7));
+  c=mix(c,night>.5?vec3(.72,.78,.95):mix(vec3(1.,.99,.93),vec3(1.,.86,.66),golden),glint*(night>.5?.10+path*.75:.34+path*.55)*(1.-smoothstep(900.,3200.,range)*.7));
   c+=(night>.5?vec3(.16,.18,.26):vec3(.20,.15,.05)*(.5+golden))*path*smoothstep(.42,.62,ripple);
   return mix(c,haze,smoothstep(.0,1.,fog)*.8);
 }
@@ -130,8 +130,8 @@ void main(){
       // Bare ground is laid in two or three broad dry strokes, never one flat fill.
       float earth=(1.-smoothstep(.07,.15,length(land-ground)))*level;
       if(earth>.01){float dry=noise(place/vec2(34.,21.))*.6+noise(place/vec2(9.,15.))*.4;
-        c=mix(c,c*(night>.5?vec3(.86,.95,1.05):vec3(.865,.945,.86)),smoothstep(.44,.56,dry)*.62*earth);
-        c=mix(c,c*vec3(1.05,1.035,1.02),smoothstep(.62,.70,dry)*.8*earth);}
+        c=mix(c,c*(night>.5?vec3(.78,.90,1.04):vec3(.865,.945,.86)),smoothstep(.44,.56,dry)*.62*earth);
+        c=mix(c,c*(night>.5?vec3(1.10,1.14,1.20):vec3(1.05,1.035,1.02)),smoothstep(.62,.70,dry)*.8*earth);}
       if(night<.5){
         float drift=noise(place/310.+clock*.012)*.65+noise(place/120.+clock*.02)*.35;
         c=mix(c,c*vec3(.80,.86,1.),smoothstep(.55,.70,drift)*level*.55*(1.-mark));
@@ -144,14 +144,16 @@ void main(){
       c*=.985+noise(px*.06)*.03;
       // Distant ground and roofs step back into blue air.
       float range=max(eye.z-groundLevel,60.)/max(-d.z,.004);
-      c=mix(c,haze,smoothstep(500.,4200.,range)*smoothstep(.10,-.02,d.z)*(night>.5?.30:.56));
+      c=mix(c,haze,smoothstep(280.,3400.,range)*smoothstep(.10,-.02,d.z)*(night>.5?.30:.60));
       if(night>.5){
         // Lantern glow: only lit panes and lamps pass the threshold.
-        vec3 halo=vec3(0.);
-        float turn=hash(px)*.7854;
-        for(int i=0;i<8;i++){float a=float(i)*.7854+turn;vec2 r=vec2(cos(a),sin(a))*(i%2==0?3.+turn*3.:8.+turn*6.);if(keepMarker>.5&&distance(px+r,marker)<7.)continue;
-        vec3 q=at(uv+r*pixelRatio*texel).rgb;halo+=q*smoothstep(.42,.75,lum(q))*(i%2==0?1.:.7);}
-        c+=halo*vec3(.105,.080,.052);
+        // The inner ring reuses the brush samples; only four outer ones are read again.
+        if(keepMarker<.5||distance(px,marker)>9.){
+          vec3 halo=n.rgb*smoothstep(.42,.75,lum(n.rgb))+s.rgb*smoothstep(.42,.75,lum(s.rgb))+e.rgb*smoothstep(.42,.75,lum(e.rgb))+w.rgb*smoothstep(.42,.75,lum(w.rgb));
+          for(int i=0;i<4;i++){float a=float(i)*1.5708+.98;vec2 r=vec2(cos(a),sin(a))*5.;
+            vec3 q=at(uv+r*pixelRatio*texel).rgb;halo+=q*smoothstep(.42,.75,lum(q))*.6;}
+          c+=halo*vec3(.105,.077,.048);
+        }
       }
       if(pool>.02)c=mix(c,lake(d,fog,texel),pool);
     }
