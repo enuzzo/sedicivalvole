@@ -11,10 +11,9 @@ the [DEPLOY release table](DEPLOY.md#release-table).
 ## Live release
 
 - Canonical [https://sedicivalvole.app/](https://sedicivalvole.app/): the last
-  recorded publication is **20261223-1434.c1b8b93** (December 23: faster effects and
-  braking, the beat in the visuals, a cheaper and steadier score engine, and
-  three Engine LAB candidates), with its checks in
-  [DEPLOY](DEPLOY.md#immediate-response-and-steadier-scores--2026-12-23). The
+  recorded publication is **20261223-2018.3ec1f3d** (December 23: FRACTURE is now
+  one song played by a band the browser computes), with its checks in
+  [DEPLOY](DEPLOY.md#fracture-becomes-a-band--2026-12-23). The
   Veduta real-car trial of October 23 remains part of it.
 - **In the repository, not in the app:** the first three climbs of FRACTURE, and
   NIGHTCAST and LOWTIDE, waiting for the owner's choice. The jungle FRACTURE that was
@@ -22,7 +21,8 @@ the [DEPLOY release table](DEPLOY.md#release-table).
   until the owner has heard the new one in the car.
 - Rollback: `scripts/rollback-release.sh <tag-or-commit> [--publish]`, with the
   source tags `pre-night-instrument-20260924`, `pre-structural-20260924` and
-  `pre-engine-20260924`, `pre-revamp-20261222` at prior live `722ae72`, plus
+  `pre-engine-20260924`, `pre-revamp-20261222` at prior live `722ae72`,
+  `pre-band-20261223` at prior live `c1b8b93`, plus
   `pre-veduta-20261023` at prior live `2928503`
   and `pre-veduta-loading-20261023` at `4969ee2`
   ([DEPLOY / Rollback](DEPLOY.md#rollback)).

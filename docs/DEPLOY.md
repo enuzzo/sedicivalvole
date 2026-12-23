@@ -119,6 +119,7 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 | Date | Record | Build |
 | --- | --- | --- |
+| 2026-12-23 20:27 | [FRACTURE becomes a band](#fracture-becomes-a-band--2026-12-23) | `20261223-2018.3ec1f3d` |
 | 2026-12-23 14:42 | [Immediate response and steadier scores](#immediate-response-and-steadier-scores--2026-12-23) | `20261223-1434.c1b8b93` |
 | 2026-11-07 19:45 | [Combustion voices v8](#combustion-voices-v8--2026-11-07) | `20261107-1937.722ae72` |
 | 2026-11-07 18:50 | [Combustion voices v7](#combustion-voices-v7--2026-11-07) | `20261107-1840.dac5286` |
@@ -345,6 +346,33 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 Earlier records, from [Night Instrument interface](archive/DEPLOY-HISTORY-2026-09-24.md#night-instrument-interface--2026-09-24)
 back, are kept verbatim in the archive.
+
+### FRACTURE becomes a band — 2026-12-23
+
+Canonical `20261223-2018.3ec1f3d`, VERSION `0.0.0`, published from `main`. FRACTURE is
+the song the owner chose, played by instruments the browser computes in a worker while
+the Intro is open. JUNCTION, NIGHTSHIFT and the engines are unchanged.
+
+**Gates.** Built with `SEDICIVALVOLE_NO_LOCAL_ENV=1`. On the owner's Mac: the whole
+suite passes, 1,249 of 1,249, then two more tests of the audio engine; text fit 14/14;
+visual 16/16 after accepting the two music-library screens whose text changed on
+purpose; credits 189; package identity 842; no secrets in the unpublished commits. The
+compiled build plays all seventeen instruments at -17 dB RMS with an empty console.
+
+**Publication.** Read-only preflight passes with zero conflicted copies.
+Preserve-existing publication uploaded 49 files / 6,876,417 bytes, reused 833 static
+files and all 29 recordings, and reported `ROOT_UPLOAD_ONLY`.
+
+**Canonical checks.** Bare and cache-busted roots are HTTP 200, proxy MISS, identical,
+with the build marker. Main JS/CSS, the bake worker, the audio worklets and the two LAB
+copies match local SHA-256. `/lab/` answers 200. Live, with
+automatic diagnostic sending paused in the checking browser, FRACTURE starts in PARK with
+all seventeen instruments delivered. The app's built-in browser still logs the one failed
+script fetch recorded in the previous release. Postflight reports `remote_writes=NONE`.
+Rollback tag `pre-band-20261223` → `c1b8b93`.
+
+**Still open.** Everything in the car: how long the instruments take on a Tesla, the
+sound on its speakers, and whether the song follows the road as it should.
 
 ### Immediate response and steadier scores — 2026-12-23
 

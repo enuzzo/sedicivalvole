@@ -1287,3 +1287,5 @@ No dated releases exist yet.
   - **No download.** The browser computes the instruments in a worker while the Intro is open; the music never waits for them, and a failed worker falls back to JUNCTION. 27 MB in memory, 1.3 s in Chrome on the owner's Mac; the time on a Tesla is not measured.
   - **Sound.** The app's render differs from the approved one at -65 dB. On the same drive it reads -17.0 LUFS against -16.7 for the old score, and uses 3.7% of one core at 125 km/h against 5.6%.
   - **Interface.** FRACTURE's description, tempo and voice preview say what now plays. The protected LAB carries the worker too, and the deploy script admits it.
+
+- 2026-12-23 20:27 `[3ec1f3d]` `build 20261223-2018.3ec1f3d`: Published FRACTURE's band to the canonical site. 49 files / 6,876,417 bytes uploaded; bare and cache-busted roots serve the build; main JS/CSS, the bake worker, the audio worklets and the LAB copies match local SHA-256; all seventeen instruments arrive live. Rollback tag `pre-band-20261223` → `c1b8b93`. Still open: everything in the car.
