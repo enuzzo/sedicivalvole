@@ -5,12 +5,10 @@ const JAMENDO_AUDIO_CONFIG_FILE = __DIR__ . '/jamendo.local.php';
 
 function soundtrackAudioError(int $status, string $code): never
 {
-    if (!headers_sent()) {
-        http_response_code($status);
-        header('Content-Type: application/json; charset=UTF-8');
-        header('Cache-Control: no-store');
-        header('X-Content-Type-Options: nosniff');
-    }
+    http_response_code($status);
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
     echo json_encode(['ok' => false, 'status' => $code], JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -108,6 +106,7 @@ if ($range !== '' && !preg_match('/^bytes=\d*-\d*$/Di', $range)) {
 
 $stream = curl_init($sourceUrl);
 $responseHeaders = [];
+$streaming = false;
 curl_setopt_array($stream, [
     CURLOPT_CONNECTTIMEOUT => 5,
     CURLOPT_TIMEOUT => 45,
@@ -129,9 +128,12 @@ curl_setopt_array($stream, [
         }
         return strlen($line);
     },
-    CURLOPT_WRITEFUNCTION => static function ($curl, string $data) use (&$responseHeaders): int {
-        if (!headers_sent()) {
-            $status = ($responseHeaders['status'] ?? 200) === 206 ? 206 : 200;
+    CURLOPT_WRITEFUNCTION => static function ($curl, string $data) use (&$responseHeaders, &$streaming): int {
+        $status = $responseHeaders['status'] ?? 200;
+        // The provider's error page is not music: refuse it, and answer 502 below.
+        if (!in_array($status, [200, 206], true)) return 0;
+        if (!$streaming) {
+            $streaming = true;
             http_response_code($status);
             header('Content-Type: ' . (preg_match('#^audio/#i', (string)($responseHeaders['content-type'] ?? ''))
                 ? $responseHeaders['content-type'] : 'audio/mpeg'));
@@ -155,6 +157,9 @@ $streamStatus = (int)curl_getinfo($stream, CURLINFO_RESPONSE_CODE);
 $streamError = curl_errno($stream);
 curl_close($stream);
 if ($ok === false || $streamError !== 0 || !in_array($streamStatus, [200, 206], true)) {
+    // Music already on its way simply ends: the player asks for the missing range,
+    // while an error written now would be played as part of the track.
+    if ($streaming) exit;
     soundtrackAudioError(502, 'audio_upstream_unavailable');
 }
 if ($method === 'HEAD' && !headers_sent()) {
