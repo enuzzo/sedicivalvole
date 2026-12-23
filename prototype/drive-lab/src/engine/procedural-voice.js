@@ -1,7 +1,6 @@
 import processorUrl from "./procedural-processor.js?audio-worklet";
 import combustionUrl from "./combustion/combustion-processor.js?audio-worklet";
-// One registration per context and processor module.
-const modules = new WeakMap();
+import { addWorkletModule } from "../worklet-module.js";
 // `model: "combustion"` selects the physically informed synthesizer (./combustion).
 const PROCESSORS = Object.freeze({
   procedural: { url: processorUrl, name: "sedicivalvole-engine" },
@@ -19,14 +18,7 @@ export async function prepareProceduralVoice(context, configuration, destination
   if (signal.aborted) throw new Error("Engine preparation cancelled");
   const processor = PROCESSORS[configuration.model ?? "procedural"];
   if (!processor) throw new Error("Unknown Engine voice model");
-  let registered = modules.get(context);
-  if (!registered) { registered = new Map(); modules.set(context, registered); }
-  let ready = registered.get(processor.url);
-  if (!ready) {
-    ready = context.audioWorklet.addModule(processor.url).catch(error => { registered.delete(processor.url); throw error; });
-    registered.set(processor.url, ready);
-  }
-  await abortableEnginePreparation(ready, signal);
+  await abortableEnginePreparation(addWorkletModule(context, processor.url), signal);
   const source = new AudioWorkletNode(context, processor.name, { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: configuration });
   const gain = context.createGain(); gain.gain.value = 0;
   source.connect(gain).connect(destination);

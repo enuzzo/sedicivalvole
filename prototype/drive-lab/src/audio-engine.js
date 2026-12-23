@@ -25,6 +25,7 @@ import { nextVehicleRate, VEHICLE_RATE_STALE_MS } from "./vehicle-rate.js";
 import { withReadinessTimeout } from "./promise-timeout.js";
 import { takeFractureBand } from "./score/band/worker.js";
 import processorUrl from "./score/worklet/score-processor.js?audio-worklet";
+import { addWorkletModule } from "./worklet-module.js";
 import { createManualEffectsGraph } from "./manual-effects-graph.js";
 import { instrumentBuffers } from "./score/band/supply.js";
 import { createSpeedTracker } from "./engine/speed-tracker.js";
@@ -345,7 +346,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       band = takeFractureBand();
       // registerProcessor runs once per context; a rebuilt node reuses the module.
       if (!fractureModuleLoaded) {
-        await withReadinessTimeout(context.audioWorklet.addModule(processorUrl), {
+        await withReadinessTimeout(addWorkletModule(context, processorUrl), {
           label: "FRACTURE AudioWorklet",
           timeoutMs: AUDIO_WORKLET_READY_TIMEOUT_MS,
           schedule: window.setTimeout ?? globalThis.setTimeout,
@@ -377,6 +378,8 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       if (!running) return false;
       band?.dispose();
       band = null;
+      // The next FRACTURE request tries again instead of reading this failure.
+      fractureReady = null;
       fractureReadyState = "error";
       fractureReadyError = error instanceof Error ? error : new Error(String(error));
       console.error("[flux] the score worklet did not load", fractureReadyError);

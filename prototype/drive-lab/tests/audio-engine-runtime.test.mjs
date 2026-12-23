@@ -267,7 +267,7 @@ async function withFakeAudioEnvironment(options, run) {
   const scoreModule = options.scoreModule ?? Promise.resolve();
   const bloomModule = options.bloomModule ?? new Promise(() => {});
   const context = new FakeContext((url) => (
-    String(url).includes("bloom") ? bloomModule : scoreModule
+    String(url).includes("bloom") ? bloomModule : typeof scoreModule === "function" ? scoreModule() : scoreModule
   ));
   class ContextFactory { constructor() { return context; } }
   class FakeWorkletNode extends FakeNode {
@@ -391,6 +391,19 @@ test("a hung FRACTURE module reaches the JUNCTION safety bed at the bounded dead
     assert.equal(context.gains[3].gain.value, 0);
     assert.equal(context.gains[4].gain.value, 1, "safety bed faded up from an already silent renderer");
     assert.equal(engine.getState().scoreStatus, "error", "fallback degradation was hidden after its crossfade");
+    engine.destroy();
+  });
+});
+
+test("FRACTURE lost once to the network plays when it is asked for again", async () => {
+  let online = false;
+  const scoreModule = () => (online ? Promise.resolve() : Promise.reject(new Error("HTTP status: 503")));
+  await withFakeAudioEnvironment({ scoreModule, junction: fakeJunction([undefined, undefined]) }, async ({ createAudioEngine }) => {
+    const engine = createAudioEngine();
+    assert.equal(await engine.setScore("fracture"), "junction");
+    assert.equal(await engine.setScore("fracture"), "junction", "still offline");
+    online = true;
+    assert.equal(await engine.setScore("fracture"), "fracture");
     engine.destroy();
   });
 });
