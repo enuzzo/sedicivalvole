@@ -6,7 +6,7 @@
 // without a vehicle, a browser, or a microphone.
 //
 // Usage:
-//   node scripts/render-reference.mjs [--out path.wav] [--rate 48000] [--drive name]
+//   node scripts/render-reference.mjs [--out path.wav] [--rate 48000] [--drive name] [--brake]
 //
 // Drives are named speed programmes declared in DRIVES below. Each leg is
 // `[targetKmh, seconds]` and the speed ramps linearly to the target across the
@@ -18,13 +18,16 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { model3AwdLiftOffDecelerationMps2 } from "../src/signal-model.js";
 import { createScoreCore } from "../src/score/score-core.js";
+import { BrakeFilter } from "../src/score/dsp/brake-filter.js";
+import { underwaterAudibleDepth } from "../src/underwater-model.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(HERE, "..");
 
 /** Speed programmes. `[targetKmh, seconds]` legs, ramped linearly. */
-const DRIVES = {
+export const DRIVES = {
   // The commissioned review drive: every scene, up and down, with a real
   // sustained release in the middle and a full stop at the end.
   reference: [
@@ -83,6 +86,19 @@ const DRIVES = {
   park: [
     [0, 60],
   ],
+  // One minute and a half through every speed band, for comparing scores: city,
+  // extra-urban, motorway and back. `capture-score.mjs` plays the same one.
+  listen: [
+    [0, 4],
+    [30, 8],
+    [30, 12],
+    [70, 8],
+    [70, 14],
+    [125, 10],
+    [125, 24],
+    [45, 8],
+    [45, 8],
+  ],
   // Urban driving only: the range a driver actually spends most time in.
   urban: [
     [0, 5],
@@ -104,6 +120,7 @@ function parseArguments(argv) {
     const flag = argv[index];
     if (flag === "--out") options.out = argv[index + 1];
     else if (flag === "--rate") options.rate = Number.parseInt(argv[index + 1], 10);
+    else if (flag === "--brake") options.brake = true;
     else if (flag === "--drive") options.drive = argv[index + 1];
   }
   if (!DRIVES[options.drive]) {
@@ -117,7 +134,7 @@ function parseArguments(argv) {
 }
 
 /** Speed of the programme at a given moment, ramped linearly between legs. */
-function speedAt(legs, seconds) {
+export function speedAt(legs, seconds) {
   let elapsed = 0;
   let previous = 0;
   for (const [target, duration] of legs) {
@@ -131,12 +148,46 @@ function speedAt(legs, seconds) {
   return previous;
 }
 
-function drivenSeconds(legs) {
+export function drivenSeconds(legs) {
   return legs.reduce((total, [, duration]) => total + duration, 0);
 }
 
+/**
+ * The app's braking gesture for an offline render: the detector's rule and
+ * times from `audio-engine.js` (GPS road, no phone sensor), into the worklet's
+ * own filter. Call once per block with the speed, on the block just rendered.
+ */
+export function createRoadBrake(rate) {
+  const depthOf = createBrakeDepth();
+  const filter = new BrakeFilter(rate);
+  return (kmh, seconds, left, right, frames) => {
+    filter.set(depthOf(kmh, seconds));
+    if (!filter.refresh()) return;
+    const gain = filter.gain();
+    for (let frame = 0; frame < frames; frame += 1) {
+      left[frame] = filter.tick(0, left[frame]) * gain;
+      right[frame] = filter.tick(1, right[frame]) * gain;
+    }
+  };
+}
+
+/** The detector alone: the depth the app would send for this speed. */
+export function createBrakeDepth() {
+  let previous = null;
+  let slope = 0;
+  let amount = 0;
+  return (kmh, seconds) => {
+    const now = previous === null ? 0 : (kmh - previous) / 3.6 / seconds;
+    previous = kmh;
+    slope += (now - slope) * Math.min(1, seconds / 0.3);
+    const braking = kmh > 3 && slope < -0.6 && slope < -model3AwdLiftOffDecelerationMps2(kmh, 1) * 1.25;
+    amount += ((braking ? 1 : 0) - amount) * Math.min(1, seconds / (braking ? 0.1 : 0.4));
+    return underwaterAudibleDepth(amount < 0.001 ? 0 : amount);
+  };
+}
+
 /** Interleaved 16-bit PCM WAV. */
-function writeWav(path, left, right, sampleRate) {
+export function writeWav(path, left, right, sampleRate) {
   const frames = left.length;
   const dataBytes = frames * 4;
   const header = Buffer.alloc(44);
@@ -180,7 +231,8 @@ function formatDecibels(value) {
   return Number.isFinite(value) ? `${value.toFixed(1)} dB` : "silent";
 }
 
-export async function renderDrive({ rate, drive, out }) {
+export async function renderDrive({ rate, drive, out, brake: braked = false }) {
+  const brake = braked ? createRoadBrake(rate) : null;
   const legs = DRIVES[drive];
   const totalSeconds = drivenSeconds(legs);
   const totalFrames = Math.ceil(totalSeconds * rate);
@@ -204,6 +256,7 @@ export async function renderDrive({ rate, drive, out }) {
     core.observe(speedAt(legs, seconds), blockSeconds);
     const frames = Math.min(BLOCK, totalFrames - start);
     core.process(blockLeft, blockRight, frames);
+    brake?.(speedAt(legs, seconds), blockSeconds, blockLeft, blockRight, frames);
 
     for (let frame = 0; frame < frames; frame += 1) {
       const l = blockLeft[frame];
