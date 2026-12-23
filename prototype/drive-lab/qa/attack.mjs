@@ -1,0 +1,239 @@
+// Hostile use of the running app: a scripted car, a scripted network, and a count of what the page keeps alive.
+//
+//   node qa/attack.mjs <attack>[,<attack>] [--built <dist>] [--port 5211] [--dpr 1.53] [--visual aperture]
+//   node qa/attack.mjs list
+//
+// It starts its own credential-free server and one headless Chrome with a temporary profile, and closes both. The
+// diagnostic mail, the session report and analytics are always refused. Needs PLAYWRIGHT_MODULE (and CHROME_EXECUTABLE
+// when that Playwright has no browser of its own). Exit code 1 means at least one attack broke something.
+import path from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const option = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1]; };
+const built = option('built', ''), out = path.join(root, 'output', 'attack');
+const DPR = Number(option('dpr', 1.53)), VIEWPORT = { width: 773, height: 601 };
+
+/** Runs before the app. `warp` makes the page live that many times faster: timers, frames, clocks and GPS alike. */
+function prepare({ warp, preferences, appearance, gps }) {
+  if (warp !== 1) {
+    const realNow = performance.now.bind(performance), realDate = Date.now.bind(Date), start = realNow(), epoch = realDate();
+    performance.now = () => start + (realNow() - start) * warp;
+    Date.now = () => Math.round(epoch + (realNow() - start) * warp);
+    const timeout = window.setTimeout.bind(window), interval = window.setInterval.bind(window), frame = window.requestAnimationFrame.bind(window);
+    window.setTimeout = (callback, delay = 0, ...args) => timeout(callback, delay / warp, ...args);
+    window.setInterval = (callback, delay = 0, ...args) => interval(callback, delay / warp, ...args);
+    window.requestAnimationFrame = callback => frame(() => callback(performance.now()));
+  }
+  // What the page keeps alive, by owner. Contexts are counted while they are not lost and still referenced.
+  const alive = window.qaAlive = { intervals: new Set(), gl: {}, contexts: [], audio: 0, workers: 0, errors: [], frames: 0 };
+  const setI = window.setInterval, clearI = window.clearInterval;
+  window.setInterval = (...args) => { const id = setI(...args); alive.intervals.add(id); return id; };
+  window.clearInterval = id => { alive.intervals.delete(id); clearI(id); };
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+    const context = getContext.call(this, type, ...args);
+    if (context && /webgl/.test(type) && !alive.contexts.some(ref => ref.deref() === context)) alive.contexts.push(new WeakRef(context));
+    return context;
+  };
+  for (const GL of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) for (const kind of ['Texture', 'Buffer', 'Framebuffer', 'Renderbuffer', 'Program', 'Shader', 'VertexArray']) {
+    const create = GL?.prototype[`create${kind}`], remove = GL?.prototype[`delete${kind}`]; if (!create) continue;
+    GL.prototype[`create${kind}`] = function (...args) { alive.gl[kind] = (alive.gl[kind] ?? 0) + 1; return create.apply(this, args); };
+    GL.prototype[`delete${kind}`] = function (value) { if (value) alive.gl[kind]--; return remove.call(this, value); };
+  }
+  // Iframe visuals report to the page that owns them. The frame's own timestamp tells frames apart.
+  let drawnAt = null; const owner = (() => { try { return window.top.qaAlive ?? alive; } catch { return alive; } })();
+  for (const GL of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+    const draw = GL?.prototype[name]; if (draw) GL.prototype[name] = function (...args) { const at = document.timeline.currentTime; if (at !== drawnAt && !this.isContextLost()) { drawnAt = at; owner.frames++; } return draw.apply(this, args); };
+  }
+  const NativeWorker = window.Worker;
+  window.Worker = class extends NativeWorker { constructor(...args) { super(...args); alive.workers++; } terminate() { alive.workers--; super.terminate(); } };
+  addEventListener('error', event => alive.errors.push(String(event.message)));
+  addEventListener('unhandledrejection', event => alive.errors.push(`unhandled: ${event.reason?.message ?? event.reason}`));
+
+  // The car. Attacks change its fields; a watcher hears it every `every` milliseconds.
+  const car = window.qaCar = { latitude: 45.4642, longitude: 9.19, heading: 90, speed: 0, accuracy: 5, every: 200, on: true, fail: 0, watches: 0, firstWatchAt: null, ...gps };
+  const fix = () => ({ timestamp: Date.now(), coords: { latitude: car.latitude, longitude: car.longitude, heading: car.heading, speed: car.speed, accuracy: car.accuracy, altitude: car.altitude ?? null, altitudeAccuracy: null } });
+  const watchers = new Map(); let sequence = 0, last = performance.now();
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
+    watchPosition(success, failure) { const id = ++sequence; watchers.set(id, { success, failure }); car.watches++; car.firstWatchAt ??= performance.now(); return id; },
+    clearWatch(id) { watchers.delete(id); }, getCurrentPosition(success) { if (car.on) success(fix()); },
+  } });
+  const drive = () => {
+    const now = performance.now(), seconds = (now - last) / 1000; last = now;
+    if (Number.isFinite(car.speed)) {
+      const metres = car.speed * seconds, bearing = (car.heading ?? 0) * Math.PI / 180;
+      car.latitude += metres * Math.cos(bearing) / 111320; car.longitude += metres * Math.sin(bearing) / (111320 * Math.cos(car.latitude * Math.PI / 180));
+    }
+    if (car.turn) car.heading = (car.heading + car.turn * seconds + 360) % 360;
+    for (const { success, failure } of watchers.values()) { if (car.fail) failure?.({ code: car.fail }); else if (car.on) success(fix()); }
+    window.setTimeout(drive, car.every);
+  };
+  drive();
+  if (!sessionStorage.getItem('qa')) {
+    sessionStorage.setItem('qa', '1');
+    localStorage.setItem('sedicivalvole.appearance.v1', appearance);
+    for (const [key, value] of Object.entries(preferences ?? {})) localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+  }
+}
+
+const REFUSED = ['**/api/send-diagnostic.php', '**/api/session-report.php', '**://*.googletagmanager.com/**', '**://*.google-analytics.com/**'];
+let browser, server, base;
+
+async function open({ warp = 1, preferences, appearance = 'dark', gps, before, reduced = false, viewport = VIEWPORT, dpr = DPR } = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: dpr, colorScheme: appearance, reducedMotion: reduced ? 'reduce' : 'no-preference' });
+  const page = await context.newPage(); page.setDefaultTimeout(30000);
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  for (const pattern of REFUSED) await page.route(pattern, route => route.abort());
+  await page.addInitScript(prepare, { warp, preferences, appearance, gps });
+  await before?.(page, context);
+  await page.goto(base); await page.locator('.cockpit-start').waitFor();
+  const cdp = await context.newCDPSession(page); await cdp.send('Performance.enable');
+  return { context, page, errors, cdp };
+}
+/** music: 'Soundtrack', 'Play the Road' or 'Mute' as the intro names them; visual: its name in the picker. */
+async function launch(page, { music = 'Mute', visual = 'Aperture', engine = false } = {}) {
+  if (engine) await page.locator('.cockpit button, .launch-cockpit button', { hasText: /engine/i }).first().click();
+  else {
+    await page.locator('.cockpit-sources button', { hasText: new RegExp(music, 'i') }).first().click();
+    await page.getByRole('button', { name: 'Choose visual' }).click();
+    await page.locator('.cockpit-picker-options button', { hasText: new RegExp(visual, 'i') }).first().click();
+  }
+  await page.locator('.cockpit-start').click();
+  await page.locator('.app.phase-running').waitFor();
+}
+const car = (page, change) => page.evaluate(value => Object.assign(window.qaCar, value), change);
+const VISUALS = ['Aperture', 'Vertigo', 'Meridian', 'Atlas', 'Air Atlas', 'Veduta', 'Drivey', 'PRTCL', 'Gradient'];
+/** Through the real library, by keyboard: no waiting for pointer stability on a busy machine. */
+async function choose(page, visual) {
+  await page.keyboard.press('Tab'); await page.locator('.environment-control').press('Enter');
+  await page.locator('.visual-gallery .score-entry').filter({ has: page.locator('strong', { hasText: new RegExp(`^${visual}$`, 'i') }) }).press('Enter');
+  await page.keyboard.press('Escape');
+}
+const shot = async (page, name) => { mkdirSync(out, { recursive: true }); await page.screenshot({ path: path.join(out, `${name}.png`) }); };
+/** Frames in which some live WebGL context really drew, over a window of real milliseconds. */
+const drawnWithin = async ms => { const start = window.qaAlive.frames; await new Promise(done => { const until = Date.now() + ms, wait = () => Date.now() > until ? done() : requestAnimationFrame(wait); wait(); }); return window.qaAlive.frames - start; };
+/** `back`: the browser gives the context back after 400 ms, as after a driver reset; otherwise it never does. */
+const loseContexts = back => { let lost = 0; for (const owner of [window, ...[...document.querySelectorAll('iframe')].map(frame => frame.contentWindow)]) for (const ref of owner?.qaAlive?.contexts ?? []) { const gl = ref.deref(); if (gl && !gl.isContextLost() && gl.canvas?.isConnected) { const loss = gl.getExtension('WEBGL_lose_context'); loss?.loseContext(); lost++; if (back) setTimeout(() => { try { loss.restoreContext(); } catch { /* The page did not ask for it back. */ } }, 400); } } return lost; };
+const speedShown = page => page.evaluate(() => Number(document.querySelector('main.app')?.dataset.moving === 'true'));
+async function until(read, wanted, timeout = 10000) {
+  const start = Date.now(); let value;
+  while (Date.now() - start < timeout) { value = await read(); if (wanted(value)) return { value, ms: Date.now() - start }; await new Promise(done => setTimeout(done, 100)); }
+  return { value, ms: null };
+}
+async function counts({ page, cdp }) {
+  await cdp.send('HeapProfiler.collectGarbage'); await cdp.send('HeapProfiler.collectGarbage');
+  const { metrics } = await cdp.send('Performance.getMetrics'), metric = name => metrics.find(item => item.name === name)?.value ?? null;
+  const own = await page.evaluate(() => { const a = window.qaAlive; return { intervals: a.intervals.size, workers: a.workers, contexts: a.contexts.filter(ref => ref.deref() && !ref.deref().isContextLost()).length, gl: { ...a.gl } }; });
+  return { heapMB: Math.round(metric('JSHeapUsedSize') / 1e5) / 10, audioNodes: metric('AudioHandlers'), nodes: metric('Nodes'), listeners: metric('JSEventListeners'), ...own };
+}
+
+async function contextLost(back) {
+  const { page, context, errors } = await open({ gps: { speed: 20 } }), rows = {};
+  await launch(page, { visual: 'Aperture' });
+  for (const visual of (option('visual', '') || VISUALS.join(',')).split(',')) {
+    await choose(page, visual); await page.waitForTimeout(2500);
+    const lost = await page.evaluate(loseContexts, back); await page.waitForTimeout(1500);
+    const { ms } = await until(() => page.evaluate(drawnWithin, 700), value => value > 3, 14000);
+    rows[visual] = lost ? ms : 'no context'; if (lost && ms === null) rows[visual] = `dead: ${await page.locator('.field-failure').innerText({ timeout: 500 }).catch(() => 'black')}`;
+  }
+  await context.close();
+  return { broken: Object.values(rows).some(value => /dead/.test(value)), backAfterMs: rows, errors: [...new Set(errors)] };
+}
+
+const ATTACKS = {
+  /** START on a network that accepts requests and never answers: the car must still be followed. */
+  async 'start-on-dead-network'() {
+    const { page, context } = await open({ gps: { speed: 20 }, before: page => page.route(/jamendo|soundtrack-catalog|\/media\//i, () => {}) });
+    await page.locator('.cockpit-start').click(); await page.locator('.app.phase-running').waitFor();
+    const { ms } = await until(() => page.evaluate(() => window.qaCar.watches), value => value > 0, 15000);
+    await context.close();
+    return { broken: ms === null || ms > 1500, gpsAskedAfterMs: ms };
+  },
+  /** An audio device that never opens: resume() stays pending. */
+  async 'start-without-audio-device'() {
+    const { page, context } = await open({ gps: { speed: 20 }, before: page => page.addInitScript(() => { AudioContext.prototype.resume = () => new Promise(() => {}); }) });
+    await launch(page, { music: 'Play the Road' });
+    const { ms } = await until(() => page.evaluate(() => window.qaCar.watches), value => value > 0, 12000);
+    const moving = ms === null ? 0 : (await until(() => speedShown(page), Boolean, 5000)).value;
+    await context.close();
+    return { broken: ms === null || !moving, gpsAskedAfterMs: ms, moving };
+  },
+  /** Readings no car should send, on every visual: nothing may throw and the view must still draw afterwards. */
+  async 'gps-nonsense'() {
+    const { page, context, errors } = await open({ gps: { speed: 20 } }), failed = [];
+    await launch(page, { visual: 'Veduta' });
+    const bad = [{ speed: NaN }, { speed: -40 }, { speed: Infinity }, { speed: 1e9 }, { speed: null }, { speed: '12' }, { accuracy: NaN }, { accuracy: -1 }, { accuracy: 9999.99 }, { accuracy: null }, { heading: NaN }, { heading: null }, { heading: -720 }, { heading: 1e12 },
+      { latitude: NaN, longitude: NaN }, { latitude: 91, longitude: 181 }, { latitude: 0, longitude: 0 }, { latitude: 89.99, longitude: 0 }, { latitude: -16.5, longitude: 179.9999, heading: 90, speed: 60 }, { altitude: 1e9 }, { fail: 1 }, { fail: 2 }, { fail: 3 }, { on: false }];
+    const good = { latitude: 45.4642, longitude: 9.19, heading: 90, speed: 20, accuracy: 5, altitude: null, fail: 0, on: true };
+    for (const visual of ['Veduta', 'Atlas', 'Aperture', 'Meridian', 'PRTCL', 'Air Atlas']) {
+      await choose(page, visual);
+      for (const change of bad) {
+        const before = errors.length; await car(page, change); await page.waitForTimeout(450);
+        if (errors.length > before || await page.locator('.field-failure').count()) failed.push({ visual, change: JSON.stringify(change, (key, value) => typeof value === 'number' && !Number.isFinite(value) ? String(value) : value), error: errors.at(-1) });
+        await car(page, good); await page.waitForTimeout(250);
+      }
+    }
+    const { ms } = await until(() => speedShown(page), Boolean, 8000);
+    await context.close();
+    return { broken: Boolean(failed.length) || ms === null, failed, movingAgainMs: ms };
+  },
+  /** The driver takes the graphics away: every visual must come back by itself. */
+  'context-lost': () => contextLost(true),
+  /** The same, but the browser never gives the context back (evicted, or a driver it no longer trusts). */
+  'context-gone': () => contextLost(false),
+  /** A panel opened in a tunnel: its code cannot be fetched. The drive must go on, and the panel must work later. */
+  async 'panel-on-dead-network'() {
+    const { page, context, errors } = await open({ gps: { speed: 20 } }); let down = true;
+    await page.route(/stats-panel|session-report-panel/, route => down ? route.abort('internetdisconnected') : route.fallback());
+    await launch(page, { visual: 'Aperture' }); await page.waitForTimeout(800);
+    await page.keyboard.press('Tab'); await page.locator('.environment-control').press('Enter'); await page.getByRole('button', { name: /stats/i }).first().press('Enter');
+    await page.waitForTimeout(2000); await shot(page, 'panel-offline');
+    const appAlive = await page.evaluate(() => Boolean(document.querySelector('main.app')));
+    let worksLater = false; down = false;
+    if (appAlive) { await page.getByRole('button', { name: 'Try again' }).press('Enter', { timeout: 3000 }).catch(() => {}); worksLater = await page.locator('.stats-headlines').waitFor({ timeout: 6000 }).then(() => true, () => false); }
+    await context.close();
+    return { broken: !appAlive || !worksLater, appAlive, worksLater, errors: [...new Set(errors)] };
+  },
+  /** Impatient passenger: visual, music, engine, appearance and palette switched faster than they can load. */
+  async 'impatient-switching'() {
+    const session = await open({ gps: { speed: 25 } }), { page, context, errors } = session;
+    await launch(page, { music: 'Play the Road', visual: 'Aperture' });
+    const round = async wait => { for (const visual of VISUALS) { await choose(page, visual); await page.waitForTimeout(wait); } };
+    await round(900); await choose(page, 'Aperture'); await page.waitForTimeout(2500); const before = await counts(session);
+    for (let i = 0; i < Number(option('rounds', 3)); i++) {
+      await round(60);
+      for (const mode of ['engine', 'music']) { await page.keyboard.press('Tab'); await page.locator('.mode-selector button', { hasText: new RegExp(mode, 'i') }).press('Enter'); await page.waitForTimeout(80); }
+    }
+    await choose(page, 'Aperture'); await page.waitForTimeout(4000); const after = await counts(session), drawn = await page.evaluate(drawnWithin, 700);
+    await context.close();
+    return { broken: errors.length > 0 || drawn < 3 || after.contexts > before.contexts + 1 || after.intervals > before.intervals + 2, drawn, before, after, errors: [...new Set(errors)] };
+  },
+};
+
+const wanted = (process.argv[2] ?? 'list').split(',');
+if (wanted[0] === 'list') { console.log(Object.keys(ATTACKS).join('\n')); process.exit(0); }
+process.env.SEDICIVALVOLE_NO_LOCAL_ENV = '1'; process.chdir(root);
+const { createServer, preview } = await import(pathToFileURL(path.join(root, 'node_modules/vite/dist/node/index.js')).href);
+const playwright = await import(process.env.PLAYWRIGHT_MODULE || 'playwright'), { chromium } = playwright.default ?? playwright;
+const port = Number(option('port', 5211));
+server = built ? await preview({ root, configFile: false, logLevel: 'error', build: { outDir: path.resolve(built) }, preview: { host: '127.0.0.1', port, strictPort: false } })
+  : await createServer({ root, configFile: path.join(root, 'vite.config.mjs'), logLevel: 'error', cacheDir: path.join(root, `node_modules/.vite-attack-${port}`), server: { host: '127.0.0.1', port, strictPort: false, hmr: false, watch: null } });
+let broke = false;
+const stop = async () => { try { await browser?.close(); } finally { await server.close(); } };
+process.once('SIGINT', () => stop().finally(() => process.exit(130)));
+process.once('SIGTERM', () => stop().finally(() => process.exit(143)));
+try {
+  if (!built) await server.listen();
+  base = server.resolvedUrls.local[0]; mkdirSync(out, { recursive: true });
+  browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || undefined,
+    args: ['--use-mock-keychain', '--mute-audio', '--use-angle=metal', '--ignore-gpu-blocklist', '--enable-gpu', '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required', '--enable-precise-memory-info'] });
+  const queue = [...wanted], run = async () => { for (let name = queue.shift(); name; name = queue.shift()) {
+    if (!ATTACKS[name]) throw new Error(`Unknown attack: ${name}`);
+    let result; try { result = await ATTACKS[name](); } catch (error) { result = { broken: true, error: error.message.split('\n').slice(0, 3).join(' ') }; }
+    broke ||= result.broken; console.log(`${result.broken ? 'BROKEN' : 'held  '} ${name} ${JSON.stringify({ ...result, broken: undefined })}`);
+  } };
+  await Promise.all(Array.from({ length: Number(option('jobs', 3)) }, run));
+} finally { await stop(); }
+process.exit(broke ? 1 : 0);
