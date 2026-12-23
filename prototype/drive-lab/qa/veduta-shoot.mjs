@@ -4,6 +4,7 @@
 //                                  [--views tesla,phone] [--states parked,moving] [--query treatment=b] [--tag after]
 //   node qa/veduta-shoot.mjs pace  [--root <drive-lab>] [--throttle 6] [--speeds 15,28] [--seconds 15] [--places lugano]
 //   node qa/veduta-shoot.mjs spin  [--throttle 10] fixed scene, camera bearing alternating each frame: ms per frame
+//   node qa/veduta-shoot.mjs gpu   the same fixed scene, unthrottled: GPU ms per frame from timer queries (--dpr 2.5 loads the fill)
 //   node qa/veduta-shoot.mjs still parked scene: frames submitted in --seconds
 //
 // It starts its own credential-free Vite server for --root and one headless Chrome for Testing (real GPU), then closes
@@ -33,7 +34,7 @@ process.once('SIGINT', () => stop().finally(() => process.exit(130)));
 process.once('SIGTERM', () => stop().finally(() => process.exit(143)));
 
 async function open({ place, medium, light, view = 'tesla', speed = 15 }) {
-  const { width, height, scale } = VIEWS[view];
+  const { width, height } = VIEWS[view], scale = Number(option('dpr', VIEWS[view].scale));
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: light, timezoneId: 'Europe/Rome', locale: 'en-GB',
     reducedMotion: option('reduced', '') ? 'reduce' : 'no-preference' });
   const page = await context.newPage(), errors = [];
@@ -44,12 +45,17 @@ async function open({ place, medium, light, view = 'tesla', speed = 15 }) {
     localStorage.setItem('sedicivalvole.appearance.v1', light);
     localStorage.setItem('sedicivalvole.veduta.v1', JSON.stringify({ style: medium, vehicle: 'point', color: 'white' }));
     // Count animation frames that really submitted WebGL draws, and time from the first to the last draw call.
-    const pace = window.vedutaPace = { frames: [], long: [], draws: 0, first: 0, last: 0, cpu: [], gl: null, loseTimer: null };
+    const pace = window.vedutaPace = { frames: [], long: [], draws: 0, first: 0, last: 0, cpu: [], gl: null, timer: null, query: null, pending: [], gpu: [] };
     for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) {
       const original = WebGL2RenderingContext.prototype[name];
-      WebGL2RenderingContext.prototype[name] = function (...args) { pace.gl = this; const now = performance.now(); if (!pace.draws++) pace.first = now; const value = original.apply(this, args); pace.last = performance.now(); return value; };
+      WebGL2RenderingContext.prototype[name] = function (...args) { pace.gl = this; const now = performance.now(); if (!pace.draws++) { pace.first = now; if (pace.timer && !pace.query) this.beginQuery(pace.timer.TIME_ELAPSED_EXT, pace.query = this.createQuery()); }
+        const value = original.apply(this, args); pace.last = performance.now();
+        // The terminal finish is the only three-vertex draw: it closes the frame.
+        if (pace.query && name === 'drawArrays' && args[2] === 3) { this.endQuery(pace.timer.TIME_ELAPSED_EXT); pace.pending.push(pace.query); pace.query = null; }
+        return value; };
     }
-    const tick = now => { if (pace.draws) { pace.frames.push(now); pace.cpu.push(pace.last - pace.first); pace.draws = 0; } requestAnimationFrame(tick); };
+    const collect = () => { while (pace.pending.length && pace.gl.getQueryParameter(pace.pending[0], pace.gl.QUERY_RESULT_AVAILABLE)) { const query = pace.pending.shift(); pace.gpu.push(pace.gl.getQueryParameter(query, pace.gl.QUERY_RESULT) / 1e6); pace.gl.deleteQuery(query); } };
+    const tick = now => { collect(); if (pace.draws) { pace.frames.push(now); pace.cpu.push(pace.last - pace.first); pace.draws = 0; } requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
     try { new PerformanceObserver(entries => entries.getEntries().forEach(entry => pace.long.push(entry.duration))).observe({ entryTypes: ['longtask'] }); } catch { /* optional */ }
   }, { medium, light });
@@ -76,13 +82,14 @@ async function settle(page, cap = 30000) {
     quiet = count - previous < 3 && Date.now() - started > 7000 ? quiet + 1 : 0; previous = count;
   }
 }
-const reset = page => page.evaluate(() => { const p = window.vedutaPace; p.frames.length = 0; p.cpu.length = 0; p.long.length = 0; });
-const read = page => page.evaluate(() => ({ frames: window.vedutaPace.frames, cpu: window.vedutaPace.cpu, long: window.vedutaPace.long }));
+const reset = page => page.evaluate(() => { const p = window.vedutaPace; p.frames.length = 0; p.cpu.length = 0; p.long.length = 0; p.gpu.length = 0; });
+const read = page => page.evaluate(() => ({ frames: window.vedutaPace.frames, cpu: window.vedutaPace.cpu, long: window.vedutaPace.long, gpu: window.vedutaPace.gpu }));
 const quantile = (values, q) => { const sorted = [...values].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0; };
-function summary({ frames, cpu, long }, duration) {
+function summary({ frames, cpu, long, gpu }, duration) {
   const gaps = frames.slice(1).map((value, i) => value - frames[i]), round = value => Math.round(value * 10) / 10;
   return { perSecond: round(frames.length / duration), median: round(quantile(gaps, 0.5)), p95: round(quantile(gaps, 0.95)), max: round(Math.max(0, ...gaps)),
-    missed: gaps.filter(gap => gap > 20).length, drawSpanMedian: round(quantile(cpu, 0.5)), drawSpanP95: round(quantile(cpu, 0.95)), longTasks: long.length, longest: round(Math.max(0, ...long)) };
+    missed: gaps.filter(gap => gap > 20).length, drawSpanMedian: round(quantile(cpu, 0.5)), drawSpanP95: round(quantile(cpu, 0.95)), longTasks: long.length, longest: round(Math.max(0, ...long)),
+    ...(gpu.length ? { gpuP10: Math.round(quantile(gpu, 0.1) * 100) / 100, gpuMedian: Math.round(quantile(gpu, 0.5) * 100) / 100, gpuP95: Math.round(quantile(gpu, 0.95) * 100) / 100, gpuFrames: gpu.length } : {}) };
 }
 
 try {
@@ -112,14 +119,16 @@ try {
       const { context, page, errors } = await open({ place, medium, light, speed });
       await settle(page);
       const cdp = await context.newCDPSession(page), throttle = Number(option('throttle', mode === 'spin' ? 10 : 6));
-      if (mode !== 'still') await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
+      if (!['still', 'gpu'].includes(mode)) await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
       if (mode === 'pace') { await page.evaluate(() => window.vedutaFixture.move(true)); await page.waitForTimeout(3000); }
-      if (mode === 'spin') {
+      if (['spin', 'gpu'].includes(mode)) {
         // The scene is parked; synthetic headings alternate by 0.02 degrees so the follow camera never rests.
-        await page.evaluate(() => { window.vedutaFixture.spin?.(true); }); await page.waitForTimeout(1500);
+        await page.evaluate(() => { window.vedutaFixture.spin?.(true); });
+        if (mode === 'gpu') await page.evaluate(() => { const p = window.vedutaPace; p.timer = p.gl.getExtension('EXT_disjoint_timer_query_webgl2'); if (!p.timer) throw new Error('No GPU timer in this browser'); });
+        await page.waitForTimeout(1500);
       }
       await reset(page); await page.waitForTimeout(seconds * 1000);
-      const row = { root: tag, place, light, medium, speed: Number(speed), throttle: mode === 'still' ? 1 : throttle, ...summary(await read(page), seconds), errors };
+      const row = { root: tag, place, light, medium, speed: Number(speed), throttle: ['still', 'gpu'].includes(mode) ? 1 : throttle, ...summary(await read(page), seconds), errors };
       results.push(row); console.log(JSON.stringify(row));
       await context.close();
     }

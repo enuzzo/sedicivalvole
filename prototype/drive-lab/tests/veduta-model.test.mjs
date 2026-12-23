@@ -1,4 +1,7 @@
 import test from 'node:test';
+import { vedutaAtmosphereColors, vedutaLight, vedutaSolarPosition } from '../src/environments/veduta/veduta-light.js';
+import { paintVedutaCloudsJob } from '../src/environments/veduta/veduta-clouds.js';
+import { createVedutaHouseBuffers, pushVedutaHouse } from '../src/environments/veduta/veduta-houses.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { normalizeVedutaPreferences, createVedutaStyle, vedutaCamera, vedutaCameraCentre, vedutaRoofFacets, vedutaCounterClockwiseRing, vedutaPosition, vedutaStatus, pointInVedutaPolygon, vedutaDistanceToSegment, vedutaGridCoordinate, vedutaMedium, VEDUTA_STYLES } from '../src/environments/veduta/veduta-model.js';
@@ -175,4 +178,36 @@ test('DARK selects a night medium that switches paints, lamps and dot together',
     for (const theme of FLUX_THEMES) assert.ok(atlasContrastRatio(channels(vedutaDotColor(theme.palette, medium)), channels(VEDUTA_PAINT[medium].ground)) >= 3, `${theme.id} ${medium}`);
   }
   assert.equal(vedutaMedium('Unknown', true), 'Anime Night');
+});
+
+test('the painted sun follows the hour and place while shadows stay legible', () => {
+  const lugano = { latitude: 46, longitude: 8.96 }, noon = vedutaSolarPosition(lugano, Date.parse('2026-06-21T11:26:00Z'));
+  assert.ok(Math.abs(noon.elevation - 67.4) < 0.5 && Math.abs(noon.azimuth - 180) < 3, JSON.stringify(noon));
+  const evening = vedutaSolarPosition(lugano, Date.parse('2026-06-21T18:35:00Z')); assert.ok(evening.azimuth > 285 && evening.elevation < 8);
+  for (let hour = 0; hour < 24; hour++) for (const latitude of [-54, 0, 46, 69]) {
+    const light = vedutaLight({ latitude, longitude: 9 }, Date.parse('2026-12-23T00:00:00Z') + hour * 3600000);
+    assert.ok(light.reach >= 0.95 && light.reach <= 1.7 && light.golden >= 0 && light.golden <= 1);
+    assert.ok(Math.abs(Math.hypot(...light.direction) - 1) < 1e-9 && light.direction[2] > 0.46 && light.direction[2] < 0.75);
+  }
+  assert.equal(vedutaLight(lugano, Date.parse('2026-06-21T11:26:00Z')).golden, 0);
+  assert.ok(vedutaLight(lugano, Date.parse('2026-06-21T18:35:00Z')).golden > 0.8);
+  assert.equal(vedutaLight(lugano, 0, true).reach, 0);
+  for (const medium of ['Anime', 'Anime Night']) for (const color of Object.values(vedutaAtmosphereColors(vedutaLight(lugano, 0, medium.endsWith('Night')), medium))) assert.ok(color.length === 3 && color.every(value => value >= 0 && value <= 1));
+});
+
+test('the painted cloud strip is original, repeatable, wraps and yields between short slices', () => {
+  const size = { width: 256, height: 64, degrees: 120 };
+  const paint = () => { const job = paintVedutaCloudsJob(size); let slices = 0; for (;;) { const step = job.next(); if (step.done) return { value: step.value, slices }; slices++; } };
+  const first = paint(), second = paint(), data = first.value.data ?? first.value;
+  assert.deepEqual(data, second.value.data ?? second.value); assert.ok(first.slices > 20, `${first.slices} slices`);
+  assert.ok(data.some(value => value > 200) && data.some(value => value === 0));
+});
+
+test('painted houses keep the mapped footprint, their own seed and finite buffers', () => {
+  const ring = [[0, 0], [14, 0], [14, 9], [0, 9]], build = seed => { const buffers = createVedutaHouseBuffers(); pushVedutaHouse(buffers, { ring, holes: [], base: 100, top: 109, seed, seed2: 0.4 }); return buffers; };
+  const a = build(0.2), vertices = a.position.length / 3;
+  assert.deepEqual(a, build(0.2)); assert.notDeepEqual(a.color, build(0.7).color);
+  assert.ok(vertices > 24 && vertices % 3 === 0); assert.equal(a.uv.length, vertices * 2); assert.equal(a.color.length, vertices * 3); assert.equal(a.detail.length, vertices * 4);
+  assert.ok([...a.position, ...a.uv, ...a.color, ...a.detail].every(Number.isFinite));
+  for (let i = 0; i < a.position.length; i += 3) assert.ok(a.position[i] > -2 && a.position[i] < 16 && a.position[i + 1] > -2 && a.position[i + 1] < 11 && a.position[i + 2] >= 100, 'eaves stay within two metres of the footprint');
 });

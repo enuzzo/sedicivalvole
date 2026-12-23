@@ -1,7 +1,7 @@
 // Development-only controlled observations. This entry is not a build input.
 if (!import.meta.env.DEV || !['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error('Local development QA only');
 const params = new URLSearchParams(location.search);
-let active = true, moving = false, elapsed = 0;
+let active = true, moving = false, spinning = false, turn = 0.02, elapsed = 0;
 // Optional ?speed=<m/s>&distance=<m> reproduce faster journeys; defaults keep the original 1.5 m/s for 40 m.
 const speed = Math.max(0.1, Number(params.get('speed')) || 1.5), distance = Math.max(1, Number(params.get('distance')) || 40);
 // Public map locations, not recorded personal journeys. The default is a public OpenFreeMap road sample.
@@ -27,7 +27,7 @@ const fixture = () => {
   return { timestamp: Date.now(), coords: {
     latitude: latitude + metres * Math.cos(bearing) / 111320,
     longitude: longitude + metres * Math.sin(bearing) / (111320 * Math.cos(latitude * Math.PI / 180)),
-    heading: Number(params.get('heading')) || heading, speed: moving && elapsed * speed < distance ? speed : 0, accuracy: 4,
+    heading: (Number(params.get('heading')) || heading) + (spinning ? (turn = -turn) : 0), speed: moving && elapsed * speed < distance ? speed : 0, accuracy: 4,
   } };
 };
 Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
@@ -37,7 +37,7 @@ Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
 setInterval(() => { if (active) { if (moving) elapsed += 0.2; callbacks.forEach(callback => callback(fixture())); } }, 200);
 localStorage.setItem('sedicivalvole.preferences.v2', JSON.stringify({ themeId: 'blue', environmentId: 'veduta', muted: true }));
 // The capture and pacing tool drives the same two switches as the ribbon.
-window.vedutaFixture = { move(value) { moving = value; }, follow(value) { active = value; } };
+window.vedutaFixture = { move(value) { moving = value; }, follow(value) { active = value; }, spin(value) { spinning = value; } };
 const ribbon = document.createElement('aside');
 ribbon.setAttribute('aria-label', 'Synthetic GPS QA controls');
 ribbon.style.cssText = 'position:fixed;z-index:10000;bottom:130px;left:12px;display:flex;gap:8px;align-items:center;background:#161c25;color:#fff;padding:6px 10px;font:13px sans-serif;border:1px solid #849aaa';

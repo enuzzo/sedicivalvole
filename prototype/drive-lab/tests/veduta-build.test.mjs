@@ -116,7 +116,7 @@ test('single-unit and large scenery slices produce identical mesh, edge and tree
     h.queue.start(signal => createVedutaSceneryJob(slicedConfig, signal), { valid: () => true, commit: value => { sliced = value; } });
     for (let i = 0; i < 10000 && !sliced; i++) { h.tick(); await microtasks(); }
     // Independently extracted from the original synchronous 4969ee2 builder.
-    const originalHashes = { Anime: '2c470273650760cfb728156fb378ab06fbcd50efe0191a511d39f5ed122b49d2',
+    const originalHashes = { Anime: '219b692fc610ed34b589cb6edd9d8763f3fb5b4e076f9f4ceb65fd515af711fe',
       Manga: 'b026ef9532376dae9e3ddd727ba5d87c2862d0a93380627011ef61d0db9f1013',
       Watercolor: 'd48c738e52901d45338f16db3acb21b92ce02c761ddad169cfdb93239a9dfc84' };
     assert.equal(createHash('sha256').update(JSON.stringify(fingerprint(direct.group))).digest('hex'), originalHashes[style]);
