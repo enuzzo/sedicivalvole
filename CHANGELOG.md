@@ -1273,3 +1273,5 @@ No dated releases exist yet.
 - 2026-12-23 01:00 `[handoff]`: The work continues on the owner's Mac: [handoff](docs/HANDOFF-MAC-2026-12-22.md) with sync, listening, image, publication and approval steps. Documentation only.
 
 - 2026-12-23 01:30 `[handoff]`: The Mac handoff now carries the owner's request to rework the Play the Road music (tempo rise, harmony, a new generative score) with Codex as a listener. Documentation only; no score changed.
+
+- 2026-12-23 01:07 `[7d37953]` `[375418b]` `[16a1f61]`: Play the Road candidates for the owner to choose from, with no change to the app. New offline core with announced, phrase-aligned tempo gears; FRACTURE in three climbs (one jump, six steps, six steps with a rising key) and two sketches, NIGHTCAST and LOWTIDE. Listening tools render any score on one drive with the braking effect and matched loudness. Codex heard scores and engine candidates blind; results are in Music craft and the combustion document. Suite `1229/1229`. Not published; `combustion.v8` and the three scores stay the default.
