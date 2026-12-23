@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CANDIDATES, PLAN_A, PLAN_B, PLAN_C } from "../src/score/candidates/pieces.js";
-import { bassNote, bassRoot, createRoadCore, leadVoices } from "../src/score/candidates/road-core.js";
+import { bassNote, bassRoot, leadVoices } from "../src/score/band/voicing.js";
+import { createRoadCore } from "../src/score/candidates/road-core.js";
 
 const RATE = 24000;
 const BLOCK = 128;

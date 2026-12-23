@@ -61,14 +61,14 @@ export const SCORE_GENRES = [
     label: "FRACTURE",
     displayLabel: "Fracture",
     number: "02",
-    family: "Jungle / Drum & Bass",
+    family: "Broken beat / Live band",
     source: SCORE_SOURCE.generative,
     status: SCORE_STATUS.ready,
     /** Resolved by the worklet to an authored score module. */
     score: "fracture",
     coverUrl: "/artwork/play-road/fracture.png",
-    description: "A live score that continuously recomposes harmony, atmosphere, bass and rhythm around the driver.",
-    note: "Atmosphere, harmony, low end and rhythm. No automatic lead.",
+    description: "A band plays one song, and the road conducts it: pulling away builds, arriving opens the chorus, easing off lets it breathe.",
+    note: "Six tempos, 84–130 BPM · one hook, verse to chorus.",
   },
   {
     id: "nightshift",

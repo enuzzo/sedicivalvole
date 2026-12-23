@@ -30,6 +30,7 @@ await writeFile(new URL("send.php", outputDirectory), await readFile(new URL("..
 
 const runtimeAssets = Object.freeze([
   "score-processor.js",
+  "bake.worker.js",
   "procedural-processor.js",
   "combustion-processor.js",
 ]);

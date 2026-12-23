@@ -16,8 +16,10 @@ the [DEPLOY release table](DEPLOY.md#release-table).
   three Engine LAB candidates), with its checks in
   [DEPLOY](DEPLOY.md#immediate-response-and-steadier-scores--2026-12-23). The
   Veduta real-car trial of October 23 remains part of it.
-- **In the repository, not in the app:** the Play the Road candidates (three
-  climbs of FRACTURE, plus NIGHTCAST and LOWTIDE), waiting for the owner's choice.
+- **In the repository, not in the app:** the first three climbs of FRACTURE, and
+  NIGHTCAST and LOWTIDE, waiting for the owner's choice. The jungle FRACTURE that was
+  live until December 23 (`score-core.js` and its modules) stays unbundled as a way back
+  until the owner has heard the new one in the car.
 - Rollback: `scripts/rollback-release.sh <tag-or-commit> [--publish]`, with the
   source tags `pre-night-instrument-20260924`, `pre-structural-20260924` and
   `pre-engine-20260924`, `pre-revamp-20261222` at prior live `722ae72`, plus
@@ -81,8 +83,9 @@ the product remains experimental.
   passenger destinations DISCOVER and STATS FOR NERDS. Aperture, Meridian and
   PRTCL bend with fresh, trusted GPS heading and return to neutral on loss or
   reduced motion; in Play the Road they also answer the beat. [Visuals](agent-guide/visuals.md).
-- **Play the Road.** JUNCTION (sampled Jungle), FRACTURE (generative Jungle / Drum
-  and Bass with 10 four-bar sections, `162–176 BPM`) and NIGHTSHIFT (sampled
+- **Play the Road.** JUNCTION (sampled Jungle), FRACTURE (one song played by a
+  computed band, `84–130 BPM`, with verse and chorus above `66 km/h`; the owner's
+  December 23 choice, which replaces the no-lead, `162–176 BPM` contract) and NIGHTSHIFT (sampled
   Synth-pop, `85–140 BPM`) are ready. CUTWATER, LOWTIDE, NIGHTCAST and
   STILLWATER are preparing and do not appear on the driving surface.
   [Music](agent-guide/music.md).

@@ -9,7 +9,7 @@ import {
   SCORE_GENRES,
   SCORE_STATUS,
 } from "../src/score/genres.js";
-import { SCORE_ID } from "../src/score/jungle-score.js";
+import { FRACTURE_SONG } from "../src/score/band/song.js";
 
 test("exposes the score library in a stable order with unique identity", () => {
   assert.ok(SCORE_GENRES.length >= 2, "a library of one is not a library");
@@ -62,14 +62,14 @@ test("the ready scores name all three live music runtimes", () => {
   const ready = readyScoreGenres();
   assert.deepEqual(ready.map((genre) => genre.id), ["junction", "fracture", "nightshift"]);
   assert.equal(getScoreGenre("junction").score, "junction");
-  assert.equal(getScoreGenre("fracture").score, SCORE_ID);
+  assert.equal(getScoreGenre("fracture").score, FRACTURE_SONG.id);
   assert.equal(getScoreGenre("nightshift").score, "nightshift");
   assert.ok(ready.every((genre) => isScoreReady(genre.id)));
   assert.ok(ready.every((genre) => genre.coverUrl?.startsWith("/artwork/play-road/")));
   assert.ok(ready.every((genre) => genre.description?.length > 40));
   assert.match(getScoreGenre("junction").note, /one coherent harmonic identity/i);
   assert.doesNotMatch(getScoreGenre("junction").note, /160|five.*famil/i);
-  assert.match(getScoreGenre("fracture").note, /no automatic lead/i);
+  assert.match(getScoreGenre("fracture").note, /84.130 BPM.*one hook/i);
   assert.match(getScoreGenre("nightshift").note, /85.140 BPM/i);
 });
 

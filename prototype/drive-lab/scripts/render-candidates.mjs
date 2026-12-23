@@ -1,4 +1,4 @@
-// Renders the candidate scores offline, on the same drives as the live ones.
+// Renders FRACTURE and the candidate scores offline, on the same drives.
 //
 //   node scripts/render-candidates.mjs [--drive listen] [name ...]
 //
@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 import { createBrakeDepth, DRIVES, drivenSeconds, speedAt, writeWav } from "./render-reference.mjs";
 import { CANDIDATES } from "../src/score/candidates/pieces.js";
 import { createRoadCore } from "../src/score/candidates/road-core.js";
-import { BAND_PARTS, createBandCore } from "../src/score/candidates/band-core.js";
-import { ROAD_FORM } from "../src/score/candidates/road-form.js";
-import { ROAD_SONG } from "../src/score/candidates/road-song.js";
+import { bakeBand } from "../src/score/band/bake.js";
+import { BAND_PARTS, createBandCore } from "../src/score/band/core.js";
+import { FRACTURE_SONG } from "../src/score/band/song.js";
 
 const RATE = 48000;
 const BLOCK = 128;
@@ -29,8 +29,7 @@ if (solo && ![...PARTS, ...BAND_PARTS].includes(solo)) throw new Error(`unknown 
 const only = (piece) => (solo ? { ...piece, mix: { ...piece.mix, riser: 0, crash: 0, ...Object.fromEntries(PARTS.filter((part) => part !== solo).map((part) => [part, 0])) } } : piece);
 const makers = {
   ...Object.fromEntries(Object.entries(CANDIDATES).map(([name, { piece, plan }]) => [name, () => createRoadCore({ sampleRate: RATE, piece: only(piece), plan })])),
-  "fracture-band": () => createBandCore({ sampleRate: RATE, piece: ROAD_SONG, solo }),
-  "fracture-form": () => createBandCore({ sampleRate: RATE, piece: ROAD_FORM, solo }),
+  fracture: () => createBandCore({ sampleRate: RATE, piece: FRACTURE_SONG, bank: bakeBand(RATE), solo }),
 };
 const names = args.length ? args : Object.keys(makers);
 const folder = fileURLToPath(new URL("../renders/", import.meta.url));

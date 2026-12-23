@@ -23,8 +23,10 @@ import {
 } from "./score-crossfade.js";
 import { nextVehicleRate, VEHICLE_RATE_STALE_MS } from "./vehicle-rate.js";
 import { withReadinessTimeout } from "./promise-timeout.js";
+import { takeFractureBand } from "./score/band/worker.js";
 import processorUrl from "./score/worklet/score-processor.js?audio-worklet";
 import { createManualEffectsGraph } from "./manual-effects-graph.js";
+import { instrumentBuffers } from "./score/band/supply.js";
 import { createSpeedTracker } from "./engine/speed-tracker.js";
 import { underwaterAudibleDepth } from "./underwater-model.js";
 
@@ -144,11 +146,11 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
   // Last arrangement snapshot posted by the worklet. Read, never written, by
   // the interface and the diagnostics.
   let arrangement = {
-    sceneId: "rest",
+    sceneId: "park",
     scene: 0,
-    halfTime: true,
-    tempo: 162,
-    transportTempo: 162,
+    halfTime: false,
+    tempo: 84,
+    transportTempo: 84,
     perceivedTempo: null,
     motionLane: "PARK",
     arrangementDrive: 0,
@@ -278,7 +280,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
 
   async function recoverFromFractureProcessorError(event) {
     if (!running || fractureReadyState === "error") return;
-    const error = new Error("FRACTURE audio processor stopped unexpectedly");
+    const error = event instanceof Error ? event : new Error("FRACTURE audio processor stopped unexpectedly");
     fractureReadyState = "error";
     fractureReadyError = error;
     const failedNode = node;
@@ -286,6 +288,8 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
     // The next FRACTURE request builds a fresh node instead of reusing the
     // resolved promise of the processor that just failed.
     fractureReady = null;
+    band?.dispose();
+    band = null;
     if (failedNode) {
       failedNode.port.onmessage = null;
       failedNode.onprocessorerror = null;
@@ -324,13 +328,21 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
   }
 
   let fractureReady = null, fractureModuleLoaded = false;
+  // The band's instruments are computed by a worker, not downloaded. The music
+  // starts without waiting for them and each one joins when it is ready.
+  let band = null;
   function prepareFracture() {
     if (fractureReady) return fractureReady;
     fractureReadyState = "loading";
     fractureReady = (async () => {
+      // A rebuilt node has no module to wait for, and an attempt must never
+      // settle before `fractureReady` holds it.
+      if (fractureModuleLoaded) await null;
+      if (!running) return false;
       if (typeof context.audioWorklet?.addModule !== "function") {
         throw new Error("AudioWorklet is unavailable");
       }
+      band = takeFractureBand();
       // registerProcessor runs once per context; a rebuilt node reuses the module.
       if (!fractureModuleLoaded) {
         await withReadinessTimeout(context.audioWorklet.addModule(processorUrl), {
@@ -356,9 +368,15 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       post("SPEED", { speed });
       post("BRAKE", { brake: underwaterAudibleDepth(sentBrake ?? 0) });
       fractureReadyState = "ready";
-      return true;
+      const player = node;
+      band.serve((name, instrument) => {
+        if (node === player) player.port.postMessage({ type: "INSTRUMENT", payload: { name, instrument } }, instrumentBuffers(instrument));
+      }, (error) => { if (node === player) void recoverFromFractureProcessorError(error); });
+      return fractureReadyState === "ready";
     })().catch((error) => {
       if (!running) return false;
+      band?.dispose();
+      band = null;
       fractureReadyState = "error";
       fractureReadyError = error instanceof Error ? error : new Error(String(error));
       console.error("[flux] the score worklet did not load", fractureReadyError);
@@ -373,6 +391,15 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
   // listener switches to Play the Road later in the session.
   if (!deferScoreWorklets) {
     void prepareFracture();
+  }
+
+  function bandStanding(supply) {
+    return withReadinessTimeout(supply.first, {
+      label: "FRACTURE instruments",
+      timeoutMs: AUDIO_WORKLET_READY_TIMEOUT_MS,
+      schedule: window.setTimeout ?? globalThis.setTimeout,
+      cancel: window.clearTimeout ?? globalThis.clearTimeout,
+    }).catch(() => {});
   }
 
   function post(type, payload) {
@@ -540,6 +567,9 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       if (requestedScoreId === "fracture") {
         scoreStatus = fractureReadyState === "ready" ? "transitioning" : "loading";
         return prepareFracture().then(async (ready) => {
+          // Leaving a score that is playing, the band comes in complete enough
+          // to stand on its own; a slow computer does not hold it for ever.
+          if (ready && scoreId !== "fracture" && band) await bandStanding(band);
           if (!running || requestedScoreId !== "fracture" || revision !== scoreSwitchRevision) return scoreId;
           if (!ready || fractureReadyState !== "ready") {
             const message = fractureReadyError?.message || "FRACTURE did not load";
@@ -783,6 +813,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       running = false;
       scoreSwitchRevision += 1;
       window.clearInterval(brakeTimer);
+      band?.dispose();
       if (node) {
         node.port.onmessage = null;
         node.onprocessorerror = null;

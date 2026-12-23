@@ -1,25 +1,25 @@
-// AudioWorklet shell around the score core.
+// AudioWorklet shell around FRACTURE's band.
 //
 // Original sedicivalvole code, and deliberately thin: every musical decision
-// lives in `score-core.js` and `arranger.js`, which have no AudioContext
-// dependency, so the identical code runs here and in the Node offline render.
-// This file only owns what genuinely belongs to the audio thread — the render
-// quantum, the message port, the mute gate, and the brake filter that sits
-// after the master bus.
+// lives in `../band/core.js`, which has no AudioContext dependency, so the
+// identical code runs here and in the Node offline renders. This file only owns
+// what genuinely belongs to the audio thread: the render quantum, the message
+// port and the mute gate.
+//
+// Messages in: SPEED, BRAKE, MUTE, AUDITION, and INSTRUMENT, one for each baked
+// instrument as it is ready. Out: SNAPSHOT.
 
-import { createScoreCore } from "../score-core.js";
-import { SCORE } from "../jungle-score.js";
-import { BrakeFilter } from "../dsp/brake-filter.js";
+import { createBandCore } from "../band/core.js";
+import { FRACTURE_SONG } from "../band/song.js";
 
 class ScoreProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.core = createScoreCore({ sampleRate, score: SCORE });
-    this.brake = new BrakeFilter(sampleRate);
+    this.core = createBandCore({ sampleRate, piece: FRACTURE_SONG });
     this.speedKmh = 0;
+    this.brake = 0;
     this.muted = false;
     this.muteGain = 1;
-    this.blockSeconds = 128 / sampleRate;
     this.snapshotCountdown = 0;
 
     this.port.onmessage = (event) => {
@@ -27,9 +27,11 @@ class ScoreProcessor extends AudioWorkletProcessor {
       if (type === "SPEED") {
         this.speedKmh = Number(payload?.speed) || 0;
       } else if (type === "BRAKE") {
-        this.brake.set(Number(payload?.brake) || 0);
+        this.brake = Math.min(1, Math.max(0, Number(payload?.brake) || 0));
       } else if (type === "MUTE") {
         this.muted = Boolean(payload?.muted);
+      } else if (type === "INSTRUMENT") {
+        this.core.load(String(payload?.name ?? ""), payload.instrument);
       } else if (type === "AUDITION") {
         this.core.audition(String(payload?.voice ?? ""));
       }
@@ -44,20 +46,15 @@ class ScoreProcessor extends AudioWorkletProcessor {
     const frames = left.length;
 
     this.core.observe(this.speedKmh, frames / sampleRate);
+    this.core.setBrake(this.brake);
     this.core.process(left, right ?? left, frames);
 
-    const braking = this.brake.refresh();
-    const brakeGain = this.brake.gain();
     // Mute is a short ramp rather than a switch, so STOP never clicks.
     const muteTarget = this.muted ? 0 : 1;
-
     for (let frame = 0; frame < frames; frame += 1) {
       this.muteGain += (muteTarget - this.muteGain) * 0.002;
-      const gain = this.muteGain * (braking ? brakeGain : 1);
-      const dryLeft = left[frame];
-      const dryRight = right ? right[frame] : dryLeft;
-      left[frame] = (braking ? this.brake.tick(0, dryLeft) : dryLeft) * gain;
-      if (right) right[frame] = (braking ? this.brake.tick(1, dryRight) : dryRight) * gain;
+      left[frame] *= this.muteGain;
+      if (right) right[frame] *= this.muteGain;
     }
 
     // The arrangement is reported roughly ten times a second: enough for the
@@ -65,7 +62,7 @@ class ScoreProcessor extends AudioWorkletProcessor {
     this.snapshotCountdown -= frames;
     if (this.snapshotCountdown <= 0) {
       this.snapshotCountdown = sampleRate * 0.1;
-      this.port.postMessage({ type: "SNAPSHOT", payload: this.core.snapshot() });
+      this.port.postMessage({ type: "SNAPSHOT", payload: this.core.report() });
     }
 
     return true;

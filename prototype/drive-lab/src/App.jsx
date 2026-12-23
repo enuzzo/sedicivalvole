@@ -163,6 +163,7 @@ import {
   speedToAperturePressure,
 } from "./signal-model.js";
 import { perceivedTempoFromSnapshot } from "./low-speed-score.js";
+import { warmFractureBand } from "./score/band/worker.js";
 import {
   isControlLayerFocused,
   shouldReleaseControlFocus,
@@ -188,17 +189,18 @@ import { DiscoverPanel } from "./app/discover-panel.jsx";
  */
 const StatsPanel = lazy(() => import("./environments/atlas/stats-panel.jsx"));
 const SCORE_VOICES = [
-  { id: "kick", label: "KICK", note: "909-style body, click and subharmonic" },
-  { id: "snare", label: "SNARE", note: "Tuned shell, comb resonance, impact" },
-  { id: "ghost", label: "GHOST", note: "The same shell, quiet and short" },
-  { id: "closedHat", label: "CLOSED HAT", note: "Six-ratio metallic cluster" },
-  { id: "openHat", label: "OPEN HAT", note: "The same cluster, left to ring" },
-  { id: "clap", label: "CLAP", note: "Stacked noise bursts" },
-  { id: "sub", label: "SUB", note: "Sine root with a square for presence" },
-  { id: "reese", label: "REESE", note: "Two detuned saws, an octave up" },
-  { id: "riff", label: "THEME", note: "The principal melody" },
-  { id: "response", label: "RESPONSE", note: "The countermelody above it" },
-  { id: "atmosphere", label: "PAD", note: "The chord, four voices" },
+  { id: "kick", label: "KICK", note: "Round body, short click" },
+  { id: "snare", label: "SNARE", note: "Shell, wires and a little room" },
+  { id: "ghost", label: "GHOST", note: "The same snare, barely touched" },
+  { id: "hat", label: "HAT", note: "Closed cymbals, five strokes" },
+  { id: "ride", label: "RIDE", note: "The chorus cymbal" },
+  { id: "bass", label: "BASS", note: "One round string over a sine" },
+  { id: "electric", label: "KEYS", note: "Electric piano, the chord" },
+  { id: "vocal", label: "VOICE", note: "The hook, wordless" },
+  { id: "singer", label: "ELECTRIC LEAD", note: "The tune in the verses" },
+  { id: "nylon", label: "NYLON", note: "The arpeggio, denser with speed" },
+  { id: "strings", label: "STRINGS", note: "They open when the car pulls" },
+  { id: "choir", label: "CHOIR", note: "Behind the chorus" },
 ];
 
 const BRAND_MARK_URL = `/brand/pistons-v1/mark-512.png?build=${encodeURIComponent(APP_BUILD)}`;
@@ -733,7 +735,7 @@ export function App() {
   }, [diagnosticPreferences]);
   const [sendErrorCode, setSendErrorCode] = useState(null);
   const [activeEffect, setActiveEffect] = useState(QA_EFFECT);
-  const [scoreTransportTempo, setScoreTransportTempo] = useState(162);
+  const [scoreTransportTempo, setScoreTransportTempo] = useState(84);
   const [scorePerceivedTempo, setScorePerceivedTempo] = useState(null);
   const [scoreScene, setScoreScene] = useState("REST");
   const [scoreSelection, setScoreSelection] = useState({
@@ -1199,6 +1201,10 @@ export function App() {
     audioRef, motion: engineMotionRef.current, onEvent: logDiagnosticEvent });
   useLaunchPreload(phase !== "running", engineProfileId, preloadLaunchEngine);
   useLaunchPreload(phase !== "running", launchEnvironmentId, preloadLaunchVisual);
+  // The band computes its own instruments, silently, while the intro is open.
+  useEffect(() => {
+    if (phase !== "running" && experienceMode !== "engine" && launchMusicId === "play-road") warmFractureBand();
+  }, [phase, experienceMode, launchMusicId]);
   const sessionUpdate = useSessionMaintenance(() => canAutoReload({ phase, muted, source, motion: engineMotionRef.current.snapshot(performance.now()), modalOpen: modalOpen || Boolean(document.querySelector('[role="dialog"]')) }));
   const releaseEngineRev = useCallback(() => geaps.runtimeRef.current?.releaseRev(), [geaps.runtimeRef]);
   const holdEngineRev = useCallback(() => geaps.runtimeRef.current?.setRevHeld(true), [geaps.runtimeRef]);

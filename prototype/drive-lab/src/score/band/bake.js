@@ -1,26 +1,19 @@
-// Instruments computed once, then played like samples. Candidate, NOT in the app.
+// The band's instruments, computed once and then played like samples.
 //
-// Original sedicivalvole code and sound: no recording, no outside audio. Every
-// note comes from a small physical or modal model with a fixed seed, so a bank
-// is identical on every machine and can be published. Baking may be slow (the
-// app would ship the finished bank); playing it back costs an interpolation.
+// Original sedicivalvole code and sound: no recording, no outside audio, nothing
+// to download. Every note comes from a small physical or modal model with a
+// fixed seed, so the band is the same in every car. The app bakes it in a worker
+// while the intro is open (`supply.js`), the instruments the song needs first
+// arriving first.
 //
-// A bank is { name: { zones: [{ midi, takes: [{ left, right, loop }] }] } }.
+// An instrument is { rate, zones: [{ midi, takes: [{ left, right, loop, scale }] }] }:
+// 16-bit samples, to be multiplied by `scale`. Drums keep the full rate. What is
+// dark by nature is kept at half of it, which halves the memory and is inaudible.
+
+import { BAND_INSTRUMENTS } from "./order.js";
+import { hz, seeded } from "./voicing.js";
 
 const TAU = Math.PI * 2;
-export const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
-
-/** Seeded generator, 0..1. */
-export function seeded(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** Adds one decaying partial: a fast stage and, under it, a slow one. */
 function ring(out, rate, { freq, gain, tau, slow = 0, tau2 = tau * 4, phase = 0, attack = 0.0012 }) {
@@ -88,7 +81,7 @@ function resonate(input, rate, freq, width, gain) {
 }
 
 const mixInto = (out, add, gain = 1) => { for (let i = 0; i < out.length && i < add.length; i += 1) out[i] += add[i] * gain; return out; };
-const noise = (length, random) => Float32Array.from({ length }, () => random() * 2 - 1);
+const noise = (length, random) => { const out = new Float32Array(length); for (let i = 0; i < length; i += 1) out[i] = random() * 2 - 1; return out; };
 const shaped = (out, rate, fn) => { for (let i = 0; i < out.length; i += 1) out[i] *= fn(i / rate); return out; };
 
 function fadeEnd(out, rate, seconds) {
@@ -205,24 +198,6 @@ function nylon(midi, force, rate, seed) {
   }
   level(sides, rate, 0.2);
   return take(...sides);
-}
-
-/** Fingered electric bass: plucked partials that lose their edge first. */
-function fingerBass(midi, force, rate, seed) {
-  const random = seeded(seed + midi * 7);
-  const f0 = hz(midi);
-  const out = new Float32Array(Math.round(3 * rate));
-  for (let n = 1; n <= 18; n += 1) {
-    const partial = n * f0 * Math.sqrt(1 + 0.00012 * n * n);
-    const gain = (Math.abs(Math.sin(n * Math.PI * 0.21)) / n ** 1.05) * Math.exp(-partial / (420 + 900 * force)) * (n === 1 ? 1.5 : 1);
-    ring(out, rate, { freq: partial, gain, tau: 1.5 / (1 + 0.28 * (n - 1)), slow: 0.2, phase: random() * 0.4, attack: 0.003 });
-  }
-  const finger = lowPass(noise(Math.round(0.04 * rate), random), rate, 1100, 2);
-  mixInto(out, shaped(finger, rate, (t) => Math.exp(-t / 0.008)), 0.25 * force);
-  for (let i = 0; i < out.length; i += 1) out[i] = Math.tanh(out[i] * 1.3) / 1.3;
-  fadeEnd(out, rate, 0.4);
-  level([out], rate, 0.24);
-  return take(out, out);
 }
 
 /**
@@ -468,39 +443,103 @@ function tom(freq, rate, seed) {
   return take(...sides);
 }
 
-const spread = (from, to, every, make) => {
-  const zones = [];
-  for (let midi = from; midi <= to; midi += every) zones.push({ midi, takes: make(midi) });
-  return { zones };
+/* ----------------------------------------------------------------- BAND */
+
+const zones = (notes, make) => notes.map((midi) => ({ midi, takes: make(midi) }));
+const steps = (from, to, every) => Array.from({ length: Math.floor((to - from) / every) + 1 }, (_, index) => from + index * every);
+const kit = (count, make) => [{ midi: 60, takes: Array.from({ length: count }, (_, index) => make(index)) }];
+
+/**
+ * Half-band low pass, Blackman window: flat to 9 kHz at the full rate. Every
+ * second tap of a half-band filter is zero, so only the odd ones are kept.
+ */
+const HALF = (() => {
+  const side = Float64Array.from({ length: 14 }, (_, index) => {
+    const n = 2 * index + 1;
+    const x = 0.5 + n / 56;
+    return (Math.sin((Math.PI * n) / 2) / (Math.PI * n)) * (0.42 - 0.5 * Math.cos(TAU * x) + 0.08 * Math.cos(2 * TAU * x));
+  });
+  const sum = 0.5 + 2 * side.reduce((total, tap) => total + tap, 0);
+  return { centre: 0.5 / sum, side: side.map((tap) => tap / sum) };
+})();
+
+/** Every other sample, filtered. A loop is read around its own seam. */
+function halved(data, loop) {
+  const { centre, side } = HALF;
+  const reach = 2 * side.length;
+  const { length } = data;
+  // The same sound with what comes before and after it, so the filter never asks.
+  const wide = new Float32Array(length + 2 * reach);
+  wide.set(data, reach);
+  if (loop) for (let i = 0; i < reach; i += 1) wide[reach + loop.end + i] = data[loop.start + i];
+  const out = new Float32Array(Math.floor(length / 2));
+  for (let i = 0; i < out.length; i += 1) {
+    const at = reach + 2 * i;
+    let sum = wide[at] * centre;
+    for (let tap = 0; tap < side.length; tap += 1) sum += (wide[at - 2 * tap - 1] + wide[at + 2 * tap + 1]) * side[tap];
+    out[i] = sum;
+  }
+  return out;
+}
+
+const even = (loop) => loop && { start: loop.start & ~1, end: loop.end & ~1 };
+function toHalfRate({ left, right, loop }) {
+  const seam = even(loop);
+  const l = halved(left, seam);
+  return { left: l, right: right === left ? l : halved(right, seam), loop: seam && { start: seam.start / 2, end: seam.end / 2 } };
+}
+
+function to16Bits({ left, right, loop }) {
+  let peak = 1e-9;
+  for (const side of [left, right]) for (let i = 0; i < side.length; i += 1) peak = Math.max(peak, Math.abs(side[i]));
+  const pack = (side) => { const out = new Int16Array(side.length); for (let i = 0; i < out.length; i += 1) out[i] = Math.round((side[i] / peak) * 32767); return out; };
+  const l = pack(left);
+  return { left: l, right: right === left ? l : pack(right), loop, scale: peak / 32767 };
+}
+
+/**
+ * The zones are the notes the song really plays. `full`: keep the whole rate.
+ * `direct`: nothing above 10 kHz to begin with, so compute it at half the rate.
+ * The others are computed whole and halved, or their saws would fold back.
+ */
+const BAND = {
+  kick: { full: true, make: (rate) => kit(3, (n) => kick([0.55, 0.9, 0.95][n], rate, 701 + n)) },
+  snare: { full: true, make: (rate) => kit(5, (n) => snare(0.7 + n * 0.06, rate, 809 + n * 7)) },
+  hat: { full: true, make: (rate) => kit(5, (n) => cymbal(rate, 1009 + n * 3, { seconds: 0.12, tau: 0.02 + n * 0.0025, low: 5200, high: 12500, air: 0.35 })) },
+  round: { direct: true, make: (rate) => zones(steps(28, 44, 2), (midi) => [0, 1].map((n) => lowString(midi, rate, 419 + n * 31))) },
+  // Two forces each: soft first, firm second.
+  electric: { make: (rate) => zones(steps(49, 73, 4), (midi) => [electric(midi, 0.3, rate, 211), electric(midi, 0.8, rate, 211)]) },
+  vocal: { make: (rate) => zones(steps(64, 79, 3), (midi) => [vocal(midi, rate, 653)]) },
+  ghost: { full: true, make: (rate) => kit(4, (n) => snare(0.12 + n * 0.04, rate, 907 + n * 7)) },
+  strings: { make: (rate) => zones(steps(46, 78, 4), (midi) => [strings(midi, rate, 503)]) },
+  shaker: { full: true, make: (rate) => kit(4, (n) => shaker(rate, 1409 + n)) },
+  open: { full: true, make: (rate) => kit(2, (n) => cymbal(rate, 1103 + n * 3, { seconds: 0.5, tau: 0.12, low: 4600, high: 12000, air: 0.3 })) },
+  rim: { full: true, make: (rate) => kit(3, (n) => rim(rate, 1511 + n)) },
+  nylon: { direct: true, make: (rate) => zones(steps(58, 86, 4), (midi) => [0, 1, 2].map((n) => nylon(midi, 0.35 + n * 0.15, rate, 307 + n * 41))) },
+  choir: { make: (rate) => zones(steps(50, 74, 4), (midi) => [choir(midi, rate, 601)]) },
+  crash: { full: true, make: (rate) => kit(2, (n) => cymbal(rate, 1301 + n * 3, { seconds: 2.8, tau: 0.8, low: 1500, high: 11000, air: 0.3, attack: 0.004, partials: 48 })) },
+  ride: { full: true, make: (rate) => kit(3, (n) => cymbal(rate, 1201 + n * 3, { seconds: 1.3, tau: 0.42, low: 2700, high: 10500, air: 0.07, partials: 34 })) },
+  tom: { full: true, make: (rate) => kit(3, (n) => tom([150, 112, 84][n], rate, 1601 + n)) },
+  piano: { direct: true, make: (rate) => zones([73, 77], (midi) => [piano(midi, 0.35, rate, 101), piano(midi, 0.85, rate, 101)]) },
 };
-const kit = (count, make) => ({ zones: [{ midi: 60, takes: Array.from({ length: count }, (_, index) => make(index)) }] });
+
+export const BAKE_RATE = 48000;
+
+/** One instrument, ready to play. The rate is the band's, not the output's. */
+export function bakeInstrument(name, rate = BAKE_RATE) {
+  const { full, direct, make } = BAND[name];
+  const half = !full && rate >= 32000;
+  const made = make(half && direct ? rate / 2 : rate);
+  return {
+    rate: half ? rate / 2 : rate,
+    zones: made.map(({ midi, takes }) => ({ midi, takes: takes.map((one) => to16Bits(half && !direct ? toHalfRate(one) : one)) })),
+  };
+}
 
 const banks = new Map();
 
-/** The whole band at one sample rate. Computed once per rate and shared. */
-export function bakeBand(rate) {
-  if (banks.has(rate)) return banks.get(rate);
-  const bank = {
-    // Two forces each: soft first, firm second.
-    piano: spread(45, 93, 4, (midi) => [piano(midi, 0.35, rate, 101), piano(midi, 0.85, rate, 101)]),
-    electric: spread(45, 81, 4, (midi) => [electric(midi, 0.3, rate, 211), electric(midi, 0.8, rate, 211)]),
-    nylon: spread(50, 86, 4, (midi) => [0, 1, 2].map((n) => nylon(midi, 0.35 + n * 0.15, rate, 307 + n * 41))),
-    finger: spread(26, 54, 4, (midi) => [fingerBass(midi, 0.6, rate, 401)]),
-    round: spread(26, 54, 2, (midi) => [0, 1].map((n) => lowString(midi, rate, 419 + n * 31))),
-    strings: spread(46, 90, 4, (midi) => [strings(midi, rate, 503)]),
-    choir: spread(50, 82, 4, (midi) => [choir(midi, rate, 601)]),
-    vocal: spread(58, 82, 3, (midi) => [vocal(midi, rate, 653)]),
-    kick: kit(3, (n) => kick([0.55, 0.9, 0.95][n], rate, 701 + n)),
-    snare: kit(5, (n) => snare(0.7 + n * 0.06, rate, 809 + n * 7)),
-    ghost: kit(4, (n) => snare(0.12 + n * 0.04, rate, 907 + n * 7)),
-    hat: kit(5, (n) => cymbal(rate, 1009 + n * 3, { seconds: 0.12, tau: 0.02 + n * 0.0025, low: 5200, high: 12500, air: 0.35 })),
-    open: kit(2, (n) => cymbal(rate, 1103 + n * 3, { seconds: 0.5, tau: 0.12, low: 4600, high: 12000, air: 0.3 })),
-    ride: kit(3, (n) => cymbal(rate, 1201 + n * 3, { seconds: 1.3, tau: 0.42, low: 2700, high: 10500, air: 0.07, partials: 34 })),
-    crash: kit(2, (n) => cymbal(rate, 1301 + n * 3, { seconds: 2.8, tau: 0.8, low: 1500, high: 11000, air: 0.3, attack: 0.004, partials: 48 })),
-    shaker: kit(4, (n) => shaker(rate, 1409 + n)),
-    rim: kit(3, (n) => rim(rate, 1511 + n)),
-    tom: kit(3, (n) => tom([150, 112, 84][n], rate, 1601 + n)),
-  };
-  banks.set(rate, bank);
-  return bank;
+/** The whole band at once, for the renders and the tests. Shared per rate. */
+export function bakeBand(rate = BAKE_RATE) {
+  if (!banks.has(rate)) banks.set(rate, Object.fromEntries(BAND_INSTRUMENTS.map((name) => [name, bakeInstrument(name, rate)])));
+  return banks.get(rate);
 }

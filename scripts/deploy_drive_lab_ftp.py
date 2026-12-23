@@ -154,6 +154,8 @@ LAB_PAGE_MARKERS = (b"sedicivalvole / LAB", b"SEDICIVALVOLE_LAB_BOOT", b"labLoad
 LAB_BOOTSTRAP_MARKERS = (b"LAB_EXPECTED_ORIGIN", b"labRequireAuthenticatedJson", b"auth.local.php")
 LAB_SEND_MARKERS = (b"sedicivalvole.lab-mail.v1", b"labRequireCsrf", b"buildLabPresetMail")
 LAB_SCORE_PROCESSOR_MARKERS = (b"AudioWorkletProcessor", b'registerProcessor("score-processor"')
+# The worker that computes FRACTURE's instruments; it speaks to the page, not to the audio thread.
+LAB_BAKE_WORKER_MARKERS = (b"self.postMessage", b"done: true")
 LAB_ENGINE_PROCESSOR_MARKERS = (b"AudioWorkletProcessor", b'registerProcessor("sedicivalvole-engine"')
 LAB_COMBUSTION_PROCESSOR_MARKERS = (b"AudioWorkletProcessor", b'registerProcessor("sedicivalvole-combustion"')
 # A Dropbox conflicted copy of the October 25 index.html reached the root with
@@ -1220,6 +1222,7 @@ def verify_remote_root(ftp: ftplib.FTP) -> set[str]:
                 "bootstrap.php",
                 "send.php",
                 "score-processor.js",
+                "bake.worker.js",
                 "procedural-processor.js",
                 "combustion-processor.js",
                 LAB_AUTH_CONFIG,
@@ -1238,6 +1241,7 @@ def verify_remote_root(ftp: ftplib.FTP) -> set[str]:
                 "bootstrap.php": LAB_BOOTSTRAP_MARKERS,
                 "send.php": LAB_SEND_MARKERS,
                 "score-processor.js": LAB_SCORE_PROCESSOR_MARKERS,
+                "bake.worker.js": LAB_BAKE_WORKER_MARKERS,
                 "procedural-processor.js": LAB_ENGINE_PROCESSOR_MARKERS,
                 "combustion-processor.js": LAB_COMBUSTION_PROCESSOR_MARKERS,
                 LAB_AUTH_CONFIG: LAB_AUTH_CONFIG_MARKERS,

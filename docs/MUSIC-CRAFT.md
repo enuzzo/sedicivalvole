@@ -237,7 +237,13 @@ the fifth from the chord itself.
 The perceptual rule this project is built on: **the music must never sound like
 a recording being slowed down or sped up.**
 
-So tempo moves between 162 and 176 BPM with a sharp knee — a range small enough
+FRACTURE follows a wider version of it since December 23, 2026: six written tempos from
+84 to 130 BPM, each reached only on a phrase and after an announced turn, so the listener
+hears the band change gear and never a tape speeding up
+([Tempo stops at 130](#tempo-stops-at-130-the-form-takes-over--december-23-2026)). The
+rest of this section describes the jungle score it replaced; its devices still hold.
+
+In that score tempo moved between 162 and 176 BPM with a sharp knee — a range small enough
 that a driver never hears the piece "speed up", and mostly spent by urban speed.
 What changes with the vehicle instead is *interpretation*:
 
@@ -2148,9 +2154,10 @@ If the owner picks a wider range, section 3 and the tempo tests change with it.
 ### The band: plan B kept, its player rebuilt — December 23, 2026
 
 The owner kept plan B's climb and rejected its instruments ("the drunk uncle at the
-keyboard"). `bake.js` computes instruments once from fixed seeds and plays them like
-samples (piano, electric piano, nylon guitar, strings, choir, one voice, a drum kit
-with several takes); `road-song.js` holds the tune; `band-core.js` performs it. No
+keyboard"). In `src/score/band/`, `bake.js` computes instruments once from fixed seeds and
+the band plays them like samples (piano, electric piano, nylon guitar, strings, choir,
+one voice, a drum kit with several takes); `song.js` holds the tune; `core.js` performs
+it. No
 recording and no outside melody is used. Five versions were heard blind against plan
 B, in both orders, with an identical pair as control.
 
@@ -2171,14 +2178,16 @@ B, in both orders, with an identical pair as control.
   resting tune in; slowing favours falling ones; a held speed turns a page about every
   eleven seconds, including a bridge without drums.
 
-Open: the bank is 60 MB of raw audio and takes 3 to 4 s to bake on a Mac, so the app
-would need a compressed, prebuilt bank. Nothing has been heard in the car.
+The bank was 60 MB and took 3 to 4 s to bake. Only the notes the song plays are baked
+now, and what is dark by nature is kept at half the rate: 27 MB, 1.3 s in Chrome on the
+owner's Mac, with a difference from the approved render at -65 dB. So the app computes it
+in a worker instead of downloading it. The time on a Tesla is not measured.
 
 ### Tempo stops at 130, the form takes over — December 23, 2026
 
 The owner took the band as the reference and heard the rhythm around 130 as unnatural
 against the chords: 130 BPM at 130 km/h is enough, and above that the piece should gain
-structure, not speed. `road-form.js` does it; the reference renders unchanged.
+structure, not speed. The form in `song.js` does it.
 
 - **Watch the seconds per chord, not only the BPM.** On plan B a chord lasted 2.9 s at
   84 BPM and 1.8 s at 130, over a groove written for 112, then jumped to 3.2 s at 150.
@@ -2208,3 +2217,6 @@ tune, too loud and apart from the band. Measurement agreed on all three.
   thirds, fifths and octaves only.
 - **A part under comparison needs its own random hand**, or changing it also changes
   which chords are heard at that second.
+
+The song became FRACTURE in the app the same day. On the same drive it reads -17.0 LUFS
+against -16.7 for the jungle score, and costs 3.7% of one core at 125 km/h against 5.6%.

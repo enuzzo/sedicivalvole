@@ -317,20 +317,27 @@ Sample loops require phase-consistent crossfades, bounded decoded-memory use, cl
 ### Current Flux score engine
 
 The current Drive Lab runs FRACTURE in a bundled AudioWorklet. A thin processor
-owns the 128-frame render quantum, message port, mute ramp, and brake filter;
-`src/score/score-core.js` owns the transport, arrangement, voices, bus effects,
-and snapshots. The identical DSP core runs in Node for offline listening renders.
+(`src/score/worklet/score-processor.js`) owns the 128-frame render quantum, the
+message port and the mute ramp. `src/score/band/core.js` owns the transport, the
+arrangement, the players, the braking sound and the snapshots, and
+`src/score/band/song.js` holds the song as data. The identical core runs in Node for
+offline renders and tests.
 
-FRACTURE is one composition in F minor with ten four-bar sections. Production
-playback uses drum, break-detail, bass, harmony, atmosphere, and transition
-lanes; the former recurring theme (`riff`) and response lanes are hard-retired
-from live arrangement goals and remain available only to the parked audition
-harness. Its ambience-only launch, harmony, low-end/rhythm growth, voice output,
-and brake level are checked rather than inferred. Continuous speed maps
-to bounded arrangement drive, dynamics, timbre, and space; structural changes remain on
-musical boundaries behind hysteresis, dwell, deceleration memory, and
-crossfades. Tempo stays within `162–176 BPM`; high-speed power comes primarily
-from interpretation and arrangement rather than playback-rate escalation.
+The instruments are computed, not downloaded. `src/score/band/bake.js` makes
+seventeen of them from fixed seeds in a worker (`bake.worker.js`), started silently
+while the Intro is open and Play the Road is selected. `supply.js` hands each one to
+the worklet by transfer, those the song needs first arriving first: PARK is audible
+with none of them, a player whose instrument is missing rests, and coming from
+another score the hand-off waits, at most eight seconds, for the first six. Drums are
+kept at 48 kHz and darker instruments at 24 kHz, as 16-bit samples: 27 MB in memory.
+A worker that fails takes the same path to JUNCTION as a failed processor.
+
+FRACTURE is one composition in F minor on one written hook. Speed selects one of six
+tempo gears (`84–130 BPM`), which change only on a phrase and after an announced turn.
+Above `66 km/h` the song has a form: accelerating calls the pre-chorus, arriving lands
+on the chorus, easing off turns to a falling page. Braking changes the sound and never
+the composition. The former jungle score (`src/score/score-core.js`) is no longer
+bundled and stays in the repository as a way back.
 
 The music registry separates `ready` from `preparing`. FRACTURE and JUNCTION are
 ready; the remaining five directions are truthful disabled roadmap entries.

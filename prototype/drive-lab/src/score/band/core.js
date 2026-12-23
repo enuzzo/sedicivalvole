@@ -1,28 +1,29 @@
-// The band: performs a road song on the baked instruments. NOT in the app yet.
+// The band: performs a written song on the baked instruments. This is FRACTURE.
 //
-// Original sedicivalvole code. It keeps the conductor's rules of road-core.js
-// (gears change only on a phrase, after a written turn; led voices; braking
-// changes the sound and never the composition) and replaces everything that
-// makes sound. The road now also conducts the music between gears:
+// Original sedicivalvole code, with no AudioContext and no DOM, so the same code
+// runs in the AudioWorklet and in the Node renders. The rules it keeps:
 //
-// - accelerating chooses the rising sections, opens the strings and the filter;
-// - slowing chooses the falling ones and lets the hats go;
-// - holding a speed turns the pages: a new scene each phrase, and at full speed
-//   a bridge without drums before the theme comes back;
-// - the arpeggio's density follows the speed itself, between the gears.
+// - speed selects a GEAR: a tempo, a groove, a density. Gears change only at the
+//   start of a phrase, after a written turn that announces them;
+// - above 66 km/h the song has a form, and the road conducts it: pulling away
+//   heads for the pre-chorus, arriving lands on the chorus, easing off turns to
+//   a falling page; a held speed plays the song through;
+// - everything reads one chord, one clock and one bar; voices are led;
+// - braking changes the sound, never the composition;
+// - the arpeggio's density and the filter follow the speed between the gears.
 //
-// Audio is rendered in short runs between steps. No allocation per sample.
+// Instruments may arrive while the music plays: a player whose instrument is
+// not there yet rests. Audio is rendered in short runs between steps, with no
+// allocation per sample.
 
 import { LookaheadLimiter, RampedParam, TempoDelay } from "../dsp/effects.js";
 import { Noise, OnePoleHighPass, OnePoleLowPass, StateVariableFilter, TAU } from "../dsp/primitives.js";
 import { BrakeFilter } from "../dsp/brake-filter.js";
 import { createFractureParkAmbience } from "../park-ambience.js";
 import { SynthVoice } from "../dsp/synth-voice.js";
-import { bakeBand, hz, seeded } from "./bake.js";
-import { bassNote, bassRoot, leadVoices, STEPS } from "./road-core.js";
+import { bassNote, bassRoot, hz, leadVoices, PAD, seeded, STEPS } from "./voicing.js";
 
 const RUN = 32;
-const PAD = 4;
 const LEVELS = { X: 1, x: 0.74, o: 0.42, ".": 0 };
 const CLIMB_DWELL = 0.35;
 const FALL_DWELL = 1.4;
@@ -30,6 +31,11 @@ const FALL_MARGIN_KMH = 6;
 const TENURE_BARS = 2;
 const RISER_REST_SECONDS = 30;
 const LANDING_SECONDS = 12;
+/** Pages and arrivals kept for the tests and the renders; a drive lasts hours. */
+const HISTORY = 64;
+/** Parked this long, every tail is gone: the band stops costing anything. */
+const SLEEP_SECONDS = 8;
+const AUDITION_SECONDS = 2.4;
 
 const mod = (n, m) => ((n % m) + m) % m;
 const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
@@ -41,8 +47,9 @@ class Voice {
   start(take, { ratio, gain, pan, delay = 0, attack, release, hold, soft, rate, born }) {
     this.left = take.left; this.right = take.right; this.loop = take.loop;
     this.at = 0; this.step = ratio;
-    this.gainLeft = gain * Math.cos((pan + 1) * Math.PI / 4) * Math.SQRT2;
-    this.gainRight = gain * Math.sin((pan + 1) * Math.PI / 4) * Math.SQRT2;
+    const scaled = gain * (take.scale ?? 1) * Math.SQRT2;
+    this.gainLeft = scaled * Math.cos((pan + 1) * Math.PI / 4);
+    this.gainRight = scaled * Math.sin((pan + 1) * Math.PI / 4);
     this.wait = Math.round(delay);
     this.level = attack > 0 ? 0 : 1;
     this.rise = attack > 0 ? 1 - Math.exp(-3 / (attack * rate)) : 1;
@@ -95,15 +102,16 @@ class Voice {
 /** A player: one instrument, a few voices, a different take every time. */
 class Player {
   constructor(bank, count, rate, random, settings) {
-    this.zones = bank.zones; this.rate = rate; this.random = random; this.settings = settings;
+    this.bank = bank; this.rate = rate; this.random = random; this.settings = settings;
     this.voices = Array.from({ length: count }, () => new Voice());
     this.stamp = 0; this.lastTake = -1;
     this.options = {};
   }
 
   play(midi, velocity, { hold = 0, delay = 0, pan = this.settings.pan ?? 0, attack = this.settings.attack ?? 0, soft } = {}) {
-    let zone = this.zones[0];
-    for (const candidate of this.zones) if (Math.abs(candidate.midi - midi) < Math.abs(zone.midi - midi)) zone = candidate;
+    let zone = this.bank.zones[0];
+    if (!zone) return null;
+    for (const candidate of this.bank.zones) if (Math.abs(candidate.midi - midi) < Math.abs(zone.midi - midi)) zone = candidate;
     let index = 0;
     if (zone.takes.length > 1) {
       if (this.settings.layers) index = velocity > 0.62 ? 1 : 0;
@@ -121,7 +129,7 @@ class Player {
     }
     this.stamp += 1;
     const o = this.options;
-    o.ratio = this.settings.fixed ? 1 : 2 ** ((midi - zone.midi) / 12);
+    o.ratio = (this.settings.fixed ? 1 : 2 ** ((midi - zone.midi) / 12)) * (this.bank.rate / this.rate);
     o.gain = this.settings.gain * velocity ** 1.2;
     o.pan = pan; o.delay = delay; o.attack = attack;
     o.release = this.settings.release ?? 0.12; o.hold = hold;
@@ -269,21 +277,29 @@ class Singer {
 }
 
 const MIX = {
-  drums: 0.95, sub: 0.52, mid: 0.85, finger: 0.3, keys: 0.7, lead: 0.66, singer: 0.3, pluck: 0.6, strings: 0.6, choir: 0.62,
+  drums: 0.95, sub: 0.35, string: 0.42, keys: 0.7, lead: 0.66, singer: 0.3, pluck: 0.6, strings: 0.6, choir: 0.62,
   room: 0.44, echo: 0.34, near: 0.62, wind: 0.3, master: 0.74,
 };
 export const BAND_PARTS = ["drums", "bass", "keys", "lead", "pluck", "strings", "choir"];
 
-export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = null, seed = 20261223, onNote = null }) {
+/** Voices the interface can play on demand: a drum, or one note of the chord. */
+export const BAND_VOICES = ["kick", "snare", "ghost", "hat", "ride", "bass", "electric", "vocal", "singer", "nylon", "strings", "choir"];
+
+/**
+ * `bank` is what `bakeBand` returns, or any part of it: the rest may follow
+ * through `load`. `piece` is the song.
+ */
+export function createBandCore({ sampleRate, piece, bank = {}, solo = null, seed = 20261223, onNote = null }) {
   if (!Number.isFinite(sampleRate) || sampleRate <= 0) throw new TypeError("[band core] a real sample rate is required");
   const rate = sampleRate;
-  const gears = plan;
-  const mix = { ...MIX, ...piece.bandMix };
-  const bank = bakeBand(rate);
+  const { gears } = piece;
+  const mix = MIX;
+  const instruments = {};
+  const instrument = (name) => { instruments[name] ??= { rate, zones: [], ...bank[name] }; return instruments[name]; };
   const random = seeded(seed);
   // The bass player's own hand, so changing the bass never changes the song.
-  const bassHand = piece.form ? seeded(seed + 5) : random;
-  const player = (name, count, settings, hand = random) => new Player(bank[name], count, rate, hand, settings);
+  const bassHand = seeded(seed + 5);
+  const player = (name, count, settings, hand = random) => new Player(instrument(name), count, rate, hand, settings);
 
   const drums = {
     kick: player("kick", 3, { gain: 1, fixed: true, release: 0.03 }),
@@ -309,15 +325,14 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
   const arp = player("nylon", 10, { gain: 0.5, release: 0.25, soft: 0.5 });
   const strings = player("strings", 8, { gain: 0.5, attack: 0.9, release: 1.1 });
   const choir = player("choir", 8, { gain: 0.5, attack: 1.1, release: 1.3 });
-  const finger = player(piece.bassInstrument ?? "finger", 3, { gain: 1, release: 0.09, soft: 1 }, bassHand);
+  const string = player("round", 3, { gain: 1, release: 0.09, soft: 1 }, bassHand);
   const singer = new Singer(rate);
   const air = new Noise(0x51de); const wind = [new StateVariableFilter(), new StateVariableFilter()];
   let rising = 0; let riseStep = 0; let riseLevel = 0;
-  // Plan B's own bass, note for note and patch for patch: it was already right.
-  const sub = new SynthVoice(rate); const subPatch = { ...piece.patches.sub };
-  const mid = new SynthVoice(rate); const midPatch = { ...piece.patches.mid };
+  // The bass is one string and one sine at the same pitch. The string leaves its
+  // fundamental to the sine: two of them would beat.
+  const sub = new SynthVoice(rate); const { subPatch } = piece;
   const stringThin = new OnePoleHighPass(); stringThin.setFrequency(95, rate);
-  const midThin = new OnePoleHighPass(); midThin.setFrequency(80, rate);
 
   const park = createFractureParkAmbience({ sampleRate });
   const delay = new TempoDelay(rate);
@@ -331,7 +346,7 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
   thin[2].setFrequency(120, rate); thin[3].setFrequency(120, rate);
 
   const bus = {};
-  for (const name of ["drums", "keys", "lead", "pluck", "pads", "finger"]) bus[name] = [new Float32Array(RUN), new Float32Array(RUN)];
+  for (const name of ["drums", "keys", "lead", "pluck", "pads", "string"]) bus[name] = [new Float32Array(RUN), new Float32Array(RUN)];
   const music = new RampedParam(0);
   const beat = new RampedParam(1);
   const low = new RampedParam(1);
@@ -346,9 +361,10 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
   let bar = -1; let phrase = 0; let barsInGear = 0; let pagesInGear = 0;
   let section = 0; const recent = [];
   let scene = piece.scenes.drift[0];
-  let chord = null; let root = 0; let nextRoot = 0;
+  let chord = null; let root = bassRoot(piece.key); let nextRoot = root;
   let riserAt = -Infinity; let landedAt = -Infinity; let turns = 0;
   let open = 0; let limited = 0; let frames_ = 0; let bassOff = -1;
+  let parkedFor = 0; let playing = 0; // seconds: at rest, and left of an audition
   let pressed = 0; let braking = false; let underGain = 1; let veilLift = 1;
   const padNotes = Int32Array.from([60, 63, 67, 70]);
   const padWanted = new Int32Array(PAD);
@@ -357,6 +373,7 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
   const arpNotes = new Int32Array(8);
   let arpAt = 0;
   const log = []; const heard = [];
+  const keep = (list, entry) => { list.push(entry); if (list.length > HISTORY) list.shift(); };
 
   const chordOf = (name) => { const found = piece.chords[name]; if (!found) throw new Error(`[band core] no chord ${name}`); return found; };
   const rootOf = (name) => bassRoot(piece.key + chordOf(name).root);
@@ -364,8 +381,8 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
   const phraseBars = () => piece.sections[section].chords.length * barsPerChord();
   const nameAt = (atBar) => piece.sections[section].chords[Math.floor(atBar / barsPerChord())];
   const grooveName = () => (formed() && gears[gear].grooves[scene.role]) || gears[gear].groove;
-  /** A piece with a `form` plays it on the gears that ask for it. */
-  const formed = (at = gear) => Boolean(piece.form && gears[at].form);
+  /** The low gears turn their own pages; the others play the written form. */
+  const formed = (at = gear) => Boolean(gears[at].form);
   const sixteenth = () => (15 * rate) / bpm;
   /** A player's hand: a few milliseconds early or late, never on a grid. */
   const human = (spreadMs, lateMs = 0) => Math.max(0, ((random() + random() - 1) * spreadMs + lateMs + spreadMs) * 0.001 * rate);
@@ -492,7 +509,7 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
       if (planned.at < 0) releases += 1; else place = planned.at;
       section = upcoming; scene = planned.page; rising = 0;
       planNext();
-      heard.push({ seconds, section: piece.sections[section].id, gear: gears[gear].id, lead: scene.lead, form: scene.form, role: scene.role });
+      keep(heard, { seconds, section: piece.sections[section].id, gear: gears[gear].id, lead: scene.lead, form: scene.form, role: scene.role });
       return;
     }
     if (advance) { section = upcoming; upcoming = nextSection(); }
@@ -500,7 +517,7 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
     // Pushing on, the tune does not go away: a resting page waits for a steady road.
     if (push > 0.25 && !pages[pagesInGear % pages.length].lead) pagesInGear += 1;
     scene = pages[pagesInGear % pages.length];
-    heard.push({ seconds, section: piece.sections[section].id, gear: gears[gear].id, lead: scene.lead, form: scene.form });
+    keep(heard, { seconds, section: piece.sections[section].id, gear: gears[gear].id, lead: scene.lead, form: scene.form });
   }
 
   function arrive() {
@@ -512,7 +529,7 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
     turnPage(true);
     barsInGear = 0; landedAt = seconds;
     if (climbed) drums.crash.play(60, kind === "rise" ? 0.5 : 0.34);
-    log.push({ gear, bpm, speed, seconds });
+    keep(log, { gear, bpm, speed, seconds });
   }
 
   function aim(to) {
@@ -570,14 +587,10 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
   function bass(note) {
     const midi = bassNote(note[1], chord, root, nextRoot);
     const hold = Math.max(1, note[2]) * sixteenth() * 0.94;
-    const answer = note[1] >= "a";
     const deep = midi > 44 ? midi - 12 : midi;
-    if (!answer) sub.trigger(subPatch, deep);
-    // The high answers belong to the finger alone: on the synth they yelped.
-    if (!answer && mix.mid > 0) mid.trigger(midPatch, midi + 12);
-    // A finger on the string gives the synth its attack.
-    finger.release();
-    finger.play(answer ? midi : deep < 33 && !piece.bassInstrument ? deep + 12 : deep, answer ? 0.62 : note[0] === 0 ? 0.85 : 0.7, { hold, delay: Math.max(0, ((bassHand() + bassHand() - 1) * 2 + 3) * 0.001 * rate) });
+    sub.trigger(subPatch, deep);
+    string.release();
+    string.play(deep, note[0] === 0 ? 0.85 : 0.7, { hold, delay: Math.max(0, ((bassHand() + bassHand() - 1) * 2 + 3) * 0.001 * rate) });
     bassOff = played + note[2];
   }
 
@@ -609,10 +622,9 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
         gear = 1; bpm = gears[1].bpm; bpmTo = bpm; bpmFrom = bpm;
         bar = 0; barsInGear = 0; pagesInGear = -1; upcoming = 0;
         turnPage(true);
-        log.push({ gear, bpm, speed, seconds });
+        keep(log, { gear, bpm, speed, seconds });
       }
-      if (gear === 0) return;
-      if (!turning) {
+      if (gear > 0 && !turning) {
         const here = nameAt(bar);
         if (formed()) {
           // Read the road again before the page turns, and lean into the chorus.
@@ -632,6 +644,7 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
         else nextRoot = rootOf(following);
       }
     }
+    if (bassOff >= 0 && played >= bassOff) { sub.release(); bassOff = -1; }
     if (gear === 0) return;
 
     const groove = piece.grooves[grooveName()];
@@ -695,7 +708,6 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
     }
 
     /* Bass */
-    if (bassOff >= 0 && played >= bassOff) { sub.release(); mid.release(); bassOff = -1; }
     if (turning) {
       // A form keeps its engine running under the climb; the plain gears hold.
       if (formed() && climbing) { if (step % 2 === 0 && left > 1) bass([0, "R", 2]); }
@@ -731,23 +743,29 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
     open += (target - open) * 0.01;
     padGlass.set(900 * 2 ** (3.1 * open), 0.65);
     // The faster it goes, the more the chords leave the low middle to the bass.
-    for (const side of [0, 1]) thin[side].setFrequency(piece.bassInstrument ? 130 + 90 * density : 190 + 150 * density, rate);
-    // A sliding bass swings at a stroll and yelps at a run.
-    midPatch.glide = density > 0.7 || formed() ? 0 : piece.patches.mid.glide;
-    midPatch.filterCutoff = piece.patches.mid.filterCutoff + 0.2 * open;
+    for (const side of [0, 1]) thin[side].setFrequency(130 + 90 * density, rate);
     delay.setFeedback(0.34);
     plate.decay = 0.72 - 0.16 * density;
   }
 
   const want = (part) => (solo === null || solo === part ? 1 : 0);
 
+  /** Only the park: the band is silent and all its tails have died away. */
+  function rest(left, right, offset, frames) {
+    for (let i = 0; i < frames; i += 1) {
+      const out = limiter.tickStereo(park.tickLeft(), park.right);
+      left[offset + i] = out[0]; right[offset + i] = out[1];
+    }
+  }
+
   function run(left, right, offset, frames) {
+    if (parkedFor > SLEEP_SECONDS) { rest(left, right, offset, frames); return; }
     for (const [l, r] of Object.values(bus)) { l.fill(0, 0, frames); r.fill(0, 0, frames); }
     for (const p of drumList) p.render(bus.drums[0], bus.drums[1], frames);
     comp.render(bus.keys[0], bus.keys[1], frames);
     for (const p of leadList) p.render(bus.lead[0], bus.lead[1], frames);
     arp.render(bus.pluck[0], bus.pluck[1], frames);
-    finger.render(bus.finger[0], bus.finger[1], frames);
+    string.render(bus.string[0], bus.string[1], frames);
     const drumGain = mix.drums * want("drums");
     const keyGain = mix.keys * want("keys"); const leadGain = mix.lead * want("lead"); const pluckGain = mix.pluck * want("pluck"); const singGain = mix.singer * want("lead");
     const [pl, pr] = bus.pads;
@@ -773,12 +791,9 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
       // Drums glued by one soft curve, so hits sit together like a recorded kit.
       const dl = Math.tanh(bus.drums[0][i] * beatLevel * 1.25) * 0.8;
       const dr = Math.tanh(bus.drums[1][i] * beatLevel * 1.25) * 0.8;
-      const deep = (sub.tick(subPatch) * mix.sub * (scene.role === "chorus" ? 1.12 : 1.05 - 0.1 * gears[gear].density) + midThin.tick(mid.tick(midPatch)) * mix.mid) * dip * lowLevel;
-      const fg = mix.finger * (1 - 0.35 * duck) * lowLevel;
-      // A string bass leaves its fundamental to the sine: two of them would beat.
-      const string = piece.bassInstrument ? stringThin.tick(bus.finger[0][i]) * fg : 0;
-      const bl = deep + (piece.bassInstrument ? string : bus.finger[0][i] * fg);
-      const br = deep + (piece.bassInstrument ? string : bus.finger[1][i] * fg);
+      const deep = sub.tick(subPatch) * mix.sub * (scene.role === "chorus" ? 1.12 : 1.05 - 0.1 * gears[gear].density) * dip * lowLevel;
+      const gut = stringThin.tick(bus.string[0][i]) * mix.string * (1 - 0.35 * duck) * lowLevel;
+      const low_ = deep + gut;
       const padDip = 1 - 0.3 * duck;
       const sl = thin[0].tick(padGlass.tick(0, pl[i])) * padDip;
       const sr = thin[1].tick(padGlass.tick(1, pr[i])) * padDip;
@@ -788,10 +803,10 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
       const al = bus.pluck[0][i] * pluckGain; const ar = bus.pluck[1][i] * pluckGain;
       const echo = delay.tickStereo((ml * 0.95 + al + kl * 0.25) * mix.echo, (mr * 0.95 + ar + kr * 0.25) * mix.echo);
       const el = echo[0]; const er = echo[1];
-      const wet = plate.tick((ml + mr) * 0.72 + (al + ar) * 0.5 + (gust + gustRight) * 0.3 + (sl + sr) * 0.36 + (kl + kr) * 0.26 + (el + er) * 0.3 + (dl + dr) * 0.085 + string * 0.22);
+      const wet = plate.tick((ml + mr) * 0.72 + (al + ar) * 0.5 + (gust + gustRight) * 0.3 + (sl + sr) * 0.36 + (kl + kr) * 0.26 + (el + er) * 0.3 + (dl + dr) * 0.085 + gut * 0.22);
       let hl = thin[2].tick(kl + ml * mix.near + al) + gust + sl + el + wet[0] * mix.room;
       let hr = thin[3].tick(kr + mr * mix.near + ar) + gustRight + sr + er + wet[1] * mix.room;
-      let gl = dl + bl; let gr = dr + br;
+      let gl = dl + low_; let gr = dr + low_;
       if (braking) {
         gl = under.tick(0, gl) * underGain; gr = under.tick(1, gr) * underGain;
         hl = veil[0].tick(hl) * veilLift; hr = veil[1].tick(hr) * veilLift;
@@ -806,6 +821,22 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
   park.tickLeft = () => { park.tick(); return park.left; };
 
   return {
+    /** Hands over one baked instrument. The music does not wait for it. */
+    load(name, baked) { Object.assign(instrument(name), baked); },
+    /** Plays one voice by itself, also while the car is parked. */
+    audition(voice) {
+      if (!BAND_VOICES.includes(voice)) return false;
+      playing = AUDITION_SECONDS; parkedFor = 0;
+      const hold = 1.4 * rate;
+      if (drums[voice]) drums[voice].play(60, 0.85);
+      else if (voice === "bass") bass([0, "R", 6]);
+      else if (voice === "electric") for (const midi of padNotes) comp.play(midi, 0.8, { hold });
+      else if (voice === "strings" || voice === "choir") for (const midi of padNotes) (voice === "strings" ? strings : choir).play(midi, 0.9, { hold });
+      else if (voice === "nylon") arp.play(padNotes[3] + 12, 0.8);
+      else if (voice === "singer") singer.play(padNotes[3], 0.8, { hold });
+      else leads[voice].play(padNotes[3], 0.8, { hold });
+      return true;
+    },
     observe(kmh, elapsed) {
       const target = Math.max(0, Number(kmh) || 0);
       seconds += elapsed;
@@ -820,11 +851,13 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
       below = next < gear ? below + elapsed : 0;
       if (gear > 0 && speed < 0.8 && wanted !== 0) {
         wanted = 0; gear = 0; turning = null;
-        strings.release(); choir.release(); sub.release(); mid.release(); finger.release(); comp.release(); singer.release();
+        strings.release(); choir.release(); sub.release(); string.release(); comp.release(); singer.release();
         for (const p of leadList) p.release();
       } else if (above > CLIMB_DWELL || below > FALL_DWELL) { if (next > 0) wanted = next; } else if (next === gear) wanted = gear;
       park.setActive(gear === 0 && speed < 0.8 && solo === null);
-      const on = gear === 0 ? 0 : 1;
+      playing = Math.max(0, playing - elapsed);
+      parkedFor = gear === 0 && playing === 0 ? parkedFor + elapsed : 0;
+      const on = gear === 0 && playing === 0 ? 0 : 1;
       if (music.target !== on) music.set(on, rate * (on ? 0.05 : 0.9));
       refresh();
     },
@@ -853,6 +886,25 @@ export function createBandCore({ sampleRate, piece, plan = piece.gears, solo = n
         run(left, right, done, count);
         done += count; untilStep -= count;
       }
+    },
+    /** What the interface and the diagnostics read, ten times a second. */
+    report() {
+      const parked = gear === 0;
+      const rest = park.state();
+      const { id } = gears[gear];
+      return {
+        scoreId: piece.id, scoreLabel: piece.label,
+        scene: gear, sceneId: parked ? "park" : scene.role ?? id, gearId: id,
+        section: piece.sections[section].id, chord: parked ? rest.voicing : chord?.name ?? "-",
+        halfTime: false, tempo: bpm, transportTempo: bpm, perceivedTempo: parked ? null : Math.round(bpm),
+        motionLane: parked ? "PARK" : "DRIVE", rhythmLabel: parked ? "no beat" : grooveName(),
+        beat: !parked && scene.drums > 0, bass: !parked,
+        activeLanes: parked ? ["atmosphere"] : ["drums", "bass", ...(scene.comp > 0 ? ["keys"] : []), ...(scene.lead ? [scene.lead] : []), ...(scene.arp > 0 ? ["nylon"] : []), ...(scene.strings > 0 ? ["strings"] : []), ...(scene.choir > 0 ? ["choir"] : [])],
+        decelerationState: push > 0.22 ? "pulling away" : push < -0.22 ? "easing off" : "cruise",
+        turning: turning ? (turning.to > gear ? "up" : "down") : null,
+        instruments: Object.values(instruments).filter(({ zones }) => zones.length > 0).length,
+        parkVoicing: rest.voicing, parkVoicingChanges: rest.changes,
+      };
     },
     snapshot() {
       return {

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { FLUX_ENVIRONMENTS } from "../src/flux-environments.js";
 import { FLUX_THEMES } from "../src/flux-themes.js";
 import { SCORE_GENRES, SCORE_STATUS } from "../src/score/genres.js";
-import { SECTIONS } from "../src/score/jungle-score.js";
+import { FRACTURE_SONG } from "../src/score/band/song.js";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const REPOSITORY_ROOT = resolve(TEST_DIR, "../../..");
@@ -26,7 +26,8 @@ test("current-state documentation names every implemented catalog entry", () => 
     assert.match(currentState, new RegExp(`\\b${score.label}\\b`));
   }
   assert.match(currentState, new RegExp(`\\b${FLUX_THEMES.length} themes\\b`));
-  assert.match(currentState, new RegExp(`\\b${SECTIONS.length} four-bar sections\\b`));
+  const tempos = FRACTURE_SONG.gears.map(({ bpm }) => bpm);
+  assert.match(currentState, new RegExp(`\\b${tempos[0]}–${tempos.at(-1)} BPM\\b`));
   const readyScores = SCORE_GENRES.filter((score) => score.status === SCORE_STATUS.ready);
   assert.deepEqual(readyScores.map((score) => score.id), ["junction", "fracture", "nightshift"]);
 });

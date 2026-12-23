@@ -201,6 +201,10 @@ const bundle = await build({
         path: args.path,
         namespace: "worklet-url-fake",
       }));
+      builder.onResolve({ filter: /band\/worker\.js$/ }, () => ({ path: "band-worker", namespace: "band-worker-fake" }));
+      builder.onLoad({ filter: /.*/, namespace: "band-worker-fake" }, () => ({
+        contents: "export function takeFractureBand() { return globalThis.__SV_TEST_BAND_FACTORY__(); }",
+      }));
       builder.onLoad({ filter: /.*/, namespace: "worklet-url-fake" }, (args) => ({
         contents: `export default ${JSON.stringify(args.path)};`,
       }));
@@ -242,11 +246,18 @@ function fakeJunction(activationResults = []) {
   };
 }
 
+/** A band whose first instruments are ready at once, unless a test says otherwise. */
+function fakeBand(first = Promise.resolve()) {
+  const band = { player: null, whenFailed: null, disposed: 0, first, dispose() { band.disposed += 1; }, serve(player, whenFailed) { band.player = player; band.whenFailed = whenFailed; } };
+  return band;
+}
+
 async function withFakeAudioEnvironment(options, run) {
   const originals = {
     window: globalThis.window,
     AudioWorkletNode: globalThis.AudioWorkletNode,
     junctionFactory: globalThis.__SV_TEST_JUNCTION_FACTORY__,
+    bandFactory: globalThis.__SV_TEST_BAND_FACTORY__,
     performance: globalThis.performance,
     consoleError: console.error,
   };
@@ -277,6 +288,8 @@ async function withFakeAudioEnvironment(options, run) {
   };
   globalThis.AudioWorkletNode = FakeWorkletNode;
   globalThis.__SV_TEST_JUNCTION_FACTORY__ = () => junction.player;
+  const bands = [];
+  globalThis.__SV_TEST_BAND_FACTORY__ = () => { bands.push(options.band?.() ?? fakeBand()); return bands.at(-1); };
   globalThis.performance = { now: () => clockMs };
   console.error = () => {};
   try {
@@ -284,6 +297,7 @@ async function withFakeAudioEnvironment(options, run) {
       context,
       timers,
       junction,
+      bands,
       setClock(value) { clockMs = value; },
       createAudioEngine: audioModule.createAudioEngine,
       timeoutMs: audioModule.AUDIO_WORKLET_READY_TIMEOUT_MS,
@@ -292,6 +306,7 @@ async function withFakeAudioEnvironment(options, run) {
     globalThis.window = originals.window;
     globalThis.AudioWorkletNode = originals.AudioWorkletNode;
     globalThis.__SV_TEST_JUNCTION_FACTORY__ = originals.junctionFactory;
+    globalThis.__SV_TEST_BAND_FACTORY__ = originals.bandFactory;
     globalThis.performance = originals.performance;
     console.error = originals.consoleError;
   }
