@@ -90,3 +90,19 @@ test('pinned MapLibre still reads terrain depth only for symbols and circles', (
   assert.match(read('render/painter.ts'), /this\.drawFunctions\.terrainDepth\(this, this\.style\.map\.terrain\)/);
   assert.match(read('render/terrain.ts'), /const meshSize = this\.meshSize/);
 });
+
+test('a display that crawls below seven frames a second is helped too', () => {
+  const quality = createVedutaQuality(1.53); let now = 0; const seen = [];
+  // 1.25 is far too heavy for this display, 1.0 with light terrain is merely slow.
+  while (now < 90000) { now += quality.level.ratio > 1 ? 220 : 60; const level = quality.sample(now, true); if (level) seen.push([Math.round(now / 1000), level.ratio, level.mesh]); }
+  assert.equal(quality.level.ratio, 1, JSON.stringify(seen));
+});
+test('single stalls while the city loads still say nothing', () => {
+  const quality = createVedutaQuality(1.25); let now = 0;
+  for (let i = 0; i < 3000; i++) { now += i % 4 ? 16.7 : 400; assert.equal(quality.sample(now, true)?.ratio === 1, false); }
+});
+test('fewer pixels that turn twenty frames a second into thirty are kept', () => {
+  const quality = createVedutaQuality(1.53); let now = 0;
+  while (now < 60000) { now += quality.level.ratio > 1 ? 50 : 33.3; quality.sample(now, true); }
+  assert.equal(quality.level.ratio, 1);
+});

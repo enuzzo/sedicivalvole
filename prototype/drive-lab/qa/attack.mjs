@@ -105,7 +105,7 @@ const REFUSED = ['**/api/send-diagnostic.php', '**/api/session-report.php', '**:
 let browser, server, base;
 
 async function open({ warp = 1, preferences, appearance = 'dark', gps, before, reduced = false, viewport = VIEWPORT, dpr = DPR } = {}) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: dpr, colorScheme: appearance, reducedMotion: reduced ? 'reduce' : 'no-preference' });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: dpr, colorScheme: appearance === 'auto' ? 'light' : appearance, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const page = await context.newPage(); page.setDefaultTimeout(30000);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   for (const pattern of REFUSED) await page.route(pattern, route => route.abort());
@@ -284,6 +284,16 @@ const ATTACKS = {
     await car(page, { latitude: 46.4, longitude: 8.95 }); await page.waitForTimeout(2500); const status = await until(() => page.evaluate(() => document.querySelector('.veduta-status')?.innerText ?? ''), text => !text, 15000);
     await context.close();
     return { broken: failed.length > 0 || errors.length > 0, failed, status: status.value, errors: [...new Set(errors)] };
+  },
+  /** Night falls and lifts over a parked Veduta: the still picture must follow without a move of the car. */
+  async 'veduta-nightfall'() {
+    const session = await open({ appearance: 'auto', gps: { speed: 0, latitude: 45.9893, longitude: 8.9462, heading: 28 } }), { page, context, errors } = session, light = [];
+    await page.emulateMedia({ colorScheme: 'light' }); await launch(page, { visual: 'Veduta' }); await page.waitForTimeout(9000);
+    const brightness = async name => { const png = (await page.screenshot({ clip: { x: 0, y: 200, width: 700, height: 300 } })).toString('base64'); await shot(page, `nightfall-${name}`);
+      return page.evaluate(async source => { const image = new Image(); image.src = `data:image/png;base64,${source}`; await image.decode(); const c = document.createElement('canvas'); c.width = 70; c.height = 30; const g = c.getContext('2d'); g.drawImage(image, 0, 0, 70, 30); const d = g.getImageData(0, 0, 70, 30).data; let sum = 0; for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2]; return Math.round(sum / 6300); }, png); };
+    for (const scheme of ['light', 'dark', 'light', 'dark']) { await page.emulateMedia({ colorScheme: scheme }); await page.waitForTimeout(6000); light.push(await brightness(`${light.length}-${scheme}`)); }
+    await context.close();
+    return { broken: errors.length > 0 || light[1] > light[0] * 0.7 || light[2] < light[1] * 1.4 || Math.abs(light[3] - light[1]) > 6, light, errors: [...new Set(errors)] };
   },
   /** Each visual visited four times, always resting on the same one: what every visit leaves behind. */
   async 'visit-leaks'() {
