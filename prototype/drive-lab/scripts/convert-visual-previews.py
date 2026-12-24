@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "output" / "visual-previews"
 TARGET = ROOT / "public" / "artwork" / "visuals"
 IDS = ["aperture", "vertigo", "meridian", "drivey", "prtcl", "japanese-mist", "acid-orchard",
-       "chromatic-silk", "atlas", "air-atlas", "discover", "stats"]
+       "chromatic-silk", "basalt", "atlas", "air-atlas", "discover", "stats"]
 
 
 def convert(name: str) -> None:

@@ -16,8 +16,8 @@ test('every visit rolls a genre even after an exact genre, pace or playlist choi
 });
 test('visual roulette reaches all effects, treats Gradient as one family and never opens passenger tools', () => {
   const ids=new Set();
-  for(let family=0;family<6;family++) for(let variant=0;variant<3;variant++){let call=0;ids.add(luckyLaunchVisual(null,()=>call++ === 0 ? family/6 : variant/3));}
-  for(const id of ['aperture','vertigo','meridian','drivey','prtcl','japanese-mist','acid-orchard','chromatic-silk']) assert.ok(ids.has(id),id);
+  for(let family=0;family<7;family++) for(let variant=0;variant<3;variant++){let call=0;ids.add(luckyLaunchVisual(null,()=>call++ === 0 ? family/7 : variant/3));}
+  for(const id of ['aperture','vertigo','meridian','drivey','prtcl','japanese-mist','acid-orchard','chromatic-silk','basalt']) assert.ok(ids.has(id),id);
   for(const previous of ids) for(let i=0;i<60;i++) {
     const next=luckyLaunchVisual(previous,()=>i/60);
     assert.notEqual(next,previous);assert.ok(!['atlas','discover','stats'].includes(next));

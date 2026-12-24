@@ -1,7 +1,8 @@
 # Visual direction briefs — December 22, 2026
 
 Two proposals for one new Music visual. **On December 24 the owner chose BASALT**
-from the two generated images; ORRERY is set aside. Implementation follows in its own change. The rule stands: exactly two generated images, then the
+from the two generated images; ORRERY is set aside. Its implementation is described in
+[Basalt](VISUAL-BASALT-2026-12-24.md). The rule stands: exactly two generated images, then the
 owner's choice ([Design decisions](agent-guide/interface.md#design-decisions)).
 
 Both start from a gap in the catalogue. Aperture and Meridian are corridors,

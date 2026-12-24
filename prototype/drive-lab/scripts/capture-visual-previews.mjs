@@ -17,6 +17,7 @@ const SHOTS = [
   { id: "meridian", pick: "Meridian", speed: 58, turn: -8, settle: 6000 },
   { id: "drivey", pick: "Drivey", speed: 70, turn: 0, settle: 7000 },
   { id: "prtcl", pick: "Prtcl", speed: 40, turn: 0, settle: 5000 },
+  { id: "basalt", pick: "Basalt", speed: 0, turn: 0, settle: 5000 },
   { id: "japanese-mist", pick: "Gradient", variant: "Japanese Mist", speed: 60, turn: 0, settle: 7000 },
   { id: "acid-orchard", pick: "Gradient", variant: "Acid Orchard", speed: 60, turn: 0, settle: 7000 },
   { id: "chromatic-silk", pick: "Gradient", variant: "Chromatic Silk", speed: 60, turn: 0, settle: 7000 },

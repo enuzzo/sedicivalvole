@@ -15,7 +15,7 @@ active one is always unmistakable. Public selectors say **Music / Engine**;
 | Mode | Sound | Picture |
 | --- | --- | --- |
 | **Engine** | Eleven voices: Mono, Rosso and Touring from declared-MIT recordings, and eight from an original combustion synthesizer: V8 Cross-plane, V8 Flat-plane, Flat-Six, V10, V12, Five Turbo, Boxer Rumble, Straight Six | A race cluster: LED tachometer, shift lights, plates and oscilloscope traces, with one TAMARRO key |
-| **Music** | *Play the Road*: three adaptive scores, FRACTURE, JUNCTION and NIGHTSHIFT. *Soundtrack*: Illobo Featured and the Jamendo library, always at authored speed | Aperture, Vertigo, Meridian, Atlas, Drivey, PRTCL, the Gradient family, Air Atlas and the Veduta trial, plus the passenger destinations Discover and Stats for Nerds |
+| **Music** | *Play the Road*: three adaptive scores, FRACTURE, JUNCTION and NIGHTSHIFT. *Soundtrack*: Illobo Featured and the Jamendo library, always at authored speed | Aperture, Vertigo, Meridian, Atlas, Drivey, PRTCL, the Gradient family, Air Atlas, the Veduta trial and Basalt, plus the passenger destinations Discover and Stats for Nerds |
 
 ## What they share
 
@@ -55,8 +55,8 @@ bench and the A/B listening route.
   external bridges.
 - Aperture is the default for a fresh session or an unknown saved choice.
 - An entirely new visual direction goes through two generated proposals and the
-  owner's choice. Two briefs are waiting:
-  [visual direction briefs](VISUAL-DIRECTION-BRIEFS-2026-12-22.md).
+  owner's choice. BASALT came that way:
+  [briefs](VISUAL-DIRECTION-BRIEFS-2026-12-22.md), [Basalt](VISUAL-BASALT-2026-12-24.md).
 
 ## Still open
 

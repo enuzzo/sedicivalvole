@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const base = process.env.QA_URL || "http://localhost:5183/";
 const out = process.env.QA_OUTPUT || "output/visual-curves";
-const visuals = (process.env.QA_VISUALS || "Aperture,Meridian").split(",");
+const visuals = (process.env.QA_VISUALS || "Aperture,Meridian,Basalt").split(",");
 const appearance = process.env.QA_APPEARANCE || "dark";
 const intervalMs = Number(process.env.QA_GPS_MS || 100);
 await fs.mkdir(out, { recursive: true });

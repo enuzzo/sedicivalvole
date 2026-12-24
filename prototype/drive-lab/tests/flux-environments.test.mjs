@@ -24,12 +24,16 @@ const meridianFieldSource = readFileSync(
   new URL("../src/environments/meridian/meridian-field.jsx", import.meta.url),
   "utf8",
 );
+const basaltFieldSource = readFileSync(
+  new URL("../src/environments/basalt/basalt-field.jsx", import.meta.url),
+  "utf8",
+);
 const stylesSource = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
 test("exposes the authored environments in a stable order", () => {
   assert.deepEqual(
     FLUX_ENVIRONMENTS.map(({ id }) => id),
-    ["aperture", "vertigo", "meridian", "atlas", "drivey", "prtcl", "japanese-mist", "acid-orchard", "chromatic-silk", "air-atlas", "veduta"],
+    ["aperture", "vertigo", "meridian", "atlas", "drivey", "prtcl", "japanese-mist", "acid-orchard", "chromatic-silk", "air-atlas", "veduta", "basalt"],
   );
   assert.equal(getFluxEnvironment("vertigo").label, "VERTIGO");
   assert.equal(getFluxEnvironment("meridian").label, "MERIDIAN");
@@ -45,6 +49,8 @@ test("exposes the authored environments in a stable order", () => {
   assert.equal(getFluxEnvironment("japanese-mist").number, "08");
   assert.equal(getFluxEnvironment("acid-orchard").number, "08");
   assert.equal(getFluxEnvironment("chromatic-silk").number, "08");
+  assert.equal(getFluxEnvironment("basalt").label, "BASALT");
+  assert.equal(getFluxEnvironment("basalt").number, "12");
   assert.equal(getFluxEnvironment("plumb").id, "aperture");
   assert.equal(getFluxEnvironment("register").id, "aperture");
   assert.equal(getFluxEnvironment("latitudes").id, "aperture");
@@ -53,7 +59,7 @@ test("exposes the authored environments in a stable order", () => {
 test("keeps Discover seventh and exposes one Gradient 08 family", () => {
   assert.deepEqual(
     FLUX_VISUAL_CHOICES.map(({ id }) => id),
-    ["aperture", "vertigo", "meridian", "atlas", "drivey", "prtcl", "discover", "shadergradient", "stats", "air-atlas", "veduta"],
+    ["aperture", "vertigo", "meridian", "atlas", "drivey", "prtcl", "discover", "shadergradient", "stats", "air-atlas", "veduta", "basalt"],
   );
   assert.equal(DISCOVER_VISUAL_CHOICE.number, "07");
   assert.equal(DISCOVER_VISUAL_CHOICE.kind, "destination");
@@ -138,6 +144,7 @@ test("connects every implemented environment to body-colour theming", () => {
   assert.equal(getFluxEnvironment("japanese-mist").themed, true);
   assert.equal(getFluxEnvironment("acid-orchard").themed, true);
   assert.equal(getFluxEnvironment("chromatic-silk").themed, true);
+  assert.equal(getFluxEnvironment("basalt").themed, true);
 });
 
 test("cycles every environment deterministically and returns to the start", () => {
@@ -163,10 +170,11 @@ test("short landscape keeps the control slab on one low row without changing por
   );
 });
 
-test("Aperture and Meridian stop failed animation loops and enter the shared fallback", () => {
+test("Aperture, Meridian and Basalt stop failed animation loops and enter the shared fallback", () => {
   for (const [label, source] of [
     ["APERTURE", apertureFieldSource],
     ["MERIDIAN", meridianFieldSource],
+    ["BASALT", basaltFieldSource],
   ]) {
     assert.match(source, /const fail = \(error\) => \{/i, `${label} has no fail-once path`);
     assert.match(source, /catch \(error\) \{\s*fail\(error\);/i, `${label} does not catch frame errors`);
@@ -183,6 +191,7 @@ test("Aperture and Meridian stop failed animation loops and enter the shared fal
     );
   }
   assert.match(appSource, /<MeridianField[\s\S]*?onRuntimeError=\{handleEnvironmentError\}/);
+  assert.match(appSource, /<BasaltField[\s\S]*?onRuntimeError=\{handleEnvironmentError\}/);
   assert.match(appSource, /<FluxField[\s\S]*?onRuntimeError=\{handleEnvironmentError\}/);
   assert.match(appSource, /environmentRuntimeError \? \(\s*<FieldFailure/);
 });
