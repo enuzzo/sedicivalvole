@@ -1,32 +1,39 @@
 import { useEffect, useMemo, useRef } from "react";
 import { CONTEXT_RESTORE_GRACE_MS, watchContextLoss } from "../../context-loss.js";
+import { createPixelLadder, createRoadSpring, ROAD_REVEAL } from "../../embedded-road-motion.js";
+import { ROAD_SPEED_CEILING_KMH } from "../../signal-model.js";
 import {
+  accelerateNearestPoint,
   configureDriveyOpposingTraffic,
   createDriveyAutomaticInput,
   createDriveyLoadDeadline,
   DEFAULT_DRIVEY_SETTINGS,
   DRIVEY_FORWARD_CAMERA,
-  DRIVEY_ROAD_RESPONSE,
   driveyCruiseMultiplierForSpeed,
   driveyMotionProfile,
+  driveyPulse,
+  driveyReleaseUrl,
   driveyRuntimeUrl,
+  feelDriveySpeedChange,
   holdDriveyPlayerAtRest,
   normalizeDriveySettings,
+  settleDriveyPlayer,
   stabilizeDriveyRoadFollower,
   synchronizeDriveyRoadSpeed,
   themeToDriveyPalette,
 } from "./drivey-model.js";
-import {
-  advanceResponse,
-  createAudioMacroSnapshot,
-  createResponseState,
-} from "../../response-mapping.js";
+import { createAudioMacroSnapshot } from "../../response-mapping.js";
 import {
   canvasFramebufferSize,
   SIXTY_FPS_FRAME_INTERVAL_MS,
 } from "../../render-telemetry.js";
 
-const MAX_DRIVEY_PIXEL_RATIO = 1.25;
+/** Canvas and every pass at one size: a larger pass behind a smaller canvas is paid for and never seen. */
+function applyPixelRatio(screen, ratio) {
+  screen.renderer.setPixelRatio(ratio);
+  screen.composer.setPixelRatio(ratio);
+  screen.setResolution(1);
+}
 
 function setThreeColor(target, rgb) {
   target?.setRGB?.(rgb[0], rgb[1], rgb[2]);
@@ -78,9 +85,15 @@ function applyRenderMode(bridge, renderMode) {
   drivey.currentEffect = wireframe ? "wireframe" : "ombré";
   drivey.isWireframe = wireframe;
   drivey.screen.setWireframe(wireframe);
+  // Our wire pass finds and smooths its own lines, and the normal picture is smoothed while it is drawn.
+  drivey.screen.sobelPass.enabled = false;
+  drivey.screen.aaPass.enabled = !wireframe && !bridge.multisampled;
   drivey.screen.setCycleColors(false);
   silhouetteMaterial.uniforms.isWireframe.value = wireframe;
   transparentMaterial.uniforms.isWireframe.value = wireframe;
+  bridge.roadSheen.visible = !wireframe;
+  // In the wire picture the fourth channel carries distance, not opacity.
+  transparentMaterial.transparent = !wireframe;
   drivey.updateCamera();
 }
 
@@ -88,11 +101,14 @@ function installFrameTelemetry(bridge, valuesRef, appliedState, fail) {
   const { screen } = bridge.drivey;
   if (screen.render.__sedicivalvoleBridge) return;
   const originalRender = screen.render.bind(screen);
-  const renderWithTelemetry = function renderWithTelemetry() {
+  const renderWithTelemetry = function renderWithTelemetry(now) {
     const active = screen.active;
     try {
-      const result = originalRender();
+      const result = originalRender(now);
       if (active) {
+        appliedState.drawnFrames += 1;
+        const ratio = appliedState.pixels.sample(performance.now());
+        if (ratio !== null) applyPixelRatio(screen, ratio);
         const framebuffer = canvasFramebufferSize(screen.renderer?.domElement);
         if (framebuffer) {
           valuesRef.current.onFrame(
@@ -117,16 +133,10 @@ function installFrameTelemetry(bridge, valuesRef, appliedState, fail) {
 function applyBridgeState(bridge, values, state) {
   const { drivey } = bridge;
   const settings = normalizeDriveySettings(values.settings);
-  const capturedAtMs = performance.now();
-  if (!state.roadResponse) {
-    state.roadResponse = createResponseState(DRIVEY_ROAD_RESPONSE, 0, capturedAtMs);
-  }
-  state.roadResponse = values.speed <= 0
-    ? createResponseState(DRIVEY_ROAD_RESPONSE, 0, capturedAtMs)
-    : advanceResponse(DRIVEY_ROAD_RESPONSE, state.roadResponse, values.speed, capturedAtMs);
+  const roadSpeed = state.road.advance(values.speed, performance.now());
   const profile = driveyMotionProfile({
-    speedKmh: values.speed,
-    roadResponse: state.roadResponse.value,
+    speedKmh: roadSpeed,
+    roadResponse: (roadSpeed / ROAD_SPEED_CEILING_KMH) ** 2,
     audioLevel: values.getAudioLevel?.() ?? values.audioLevel,
     effect: values.effect,
     macroSnapshot: values.macroSnapshot,
@@ -144,7 +154,12 @@ function applyBridgeState(bridge, values, state) {
   drivey.npcControlScheme.cruiseSpeedMultiplier = calibratedCruiseSpeed;
   drivey.npcControlScheme.steer = 0;
   drivey.npcControlScheme.laneShift = 0;
-  if (values.speed <= 0) holdDriveyPlayerAtRest(drivey);
+  if (profile.reducedMotion && roadSpeed <= 0) holdDriveyPlayerAtRest(drivey);
+  else if (roadSpeed <= 0) state.rest = settleDriveyPlayer(drivey, state.rest, performance.now());
+  else {
+    state.rest = null;
+    if (state.speedSynchronized) feelDriveySpeedChange(drivey, profile.targetSpeedMps);
+  }
 
   if (state.trafficMode == null) {
     state.trafficMode = configureDriveyOpposingTraffic(drivey).mode;
@@ -174,13 +189,21 @@ function applyBridgeState(bridge, values, state) {
     state.palette = paletteSignature;
   }
 
+  const pulse = profile.reducedMotion ? 0 : driveyPulse(values.getLiveSignal?.());
+  bridge.silhouetteMaterial.uniforms.pulse.value = pulse;
+  bridge.transparentMaterial.uniforms.pulse.value = pulse;
+  bridge.paletteWireframe.pulse.value = pulse;
+
   const reducedChanged = state.reducedMotion !== profile.reducedMotion;
   state.reducedMotion = profile.reducedMotion;
   drivey.screen.active = !profile.reducedMotion;
-  if (profile.reducedMotion && (reducedChanged || state.staticSignature !== paletteSignature)) {
+  // A still picture is drawn again when its colours or its size change.
+  const staticSignature = `${paletteSignature}:${drivey.screen.width}x${drivey.screen.height}`;
+  if (profile.reducedMotion && (reducedChanged || state.staticSignature !== staticSignature)) {
     drivey.screen.renderPass.camera = drivey.screen.camera;
     drivey.screen.composer.render();
-    state.staticSignature = paletteSignature;
+    state.staticSignature = staticSignature;
+    state.drawnFrames = 2;
   }
 }
 
@@ -226,7 +249,7 @@ export function DriveyField({
     onRenderer,
   };
   const source = useMemo(
-    () => `${driveyRuntimeUrl(window.location.origin, __APP_BUILD__)}&cache-build=${__APP_BUILD__}.${__APP_COMMIT__}`,
+    () => driveyReleaseUrl(driveyRuntimeUrl(window.location.origin, __APP_BUILD__), __APP_BUILD__, __APP_COMMIT__),
     [],
   );
 
@@ -243,7 +266,10 @@ export function DriveyField({
     let stopContextWatch = null;
     const appliedState = {
       trafficMode: null,
-      roadResponse: null,
+      road: null,
+      rest: null,
+      pixels: createPixelLadder("drivey", window.devicePixelRatio),
+      drawnFrames: 0,
       renderMode: null,
       rendererLabel: null,
       palette: null,
@@ -275,9 +301,9 @@ export function DriveyField({
       bridge = candidate;
       const { drivey } = bridge;
       drivey.setCameraMount(DRIVEY_FORWARD_CAMERA);
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, MAX_DRIVEY_PIXEL_RATIO);
-      drivey.screen.renderer.setPixelRatio(pixelRatio);
-      drivey.screen.setResolution(1);
+      applyPixelRatio(drivey.screen, appliedState.pixels.ratio);
+      accelerateNearestPoint(drivey.autoSteerApproximation);
+      appliedState.road = createRoadSpring(valuesRef.current.speed);
       installFrameTelemetry(bridge, valuesRef, appliedState, fail);
       // three.js rebuilds itself when the browser gives the context back; if it never does, the road stays black.
       stopContextWatch = watchContextLoss(drivey.screen.renderer.domElement, () => fail(new Error("Drivey WebGL context lost")),
@@ -285,7 +311,6 @@ export function DriveyField({
       applyBridgeState(bridge, valuesRef.current, appliedState);
       bridgeState = "ready";
       loadDeadline.clear();
-      frame.classList.add("is-ready");
     };
 
     const waitForRuntime = () => {
@@ -337,6 +362,8 @@ export function DriveyField({
         applyBridgeState(bridge, brake == null ? valuesRef.current : {
           ...valuesRef.current, macroSnapshot: createAudioMacroSnapshot({ underwater: brake }),
         }, appliedState);
+        // Upstream has been drawing its own colours while it loaded: reveal the road once it wears ours.
+        if (appliedState.drawnFrames >= 2) frame.classList.add("is-ready");
       } catch (error) {
         fail(error);
       }
@@ -373,6 +400,7 @@ export function DriveyField({
       title="Original Rezmason Drivey visual environment"
       aria-hidden="true"
       tabIndex={-1}
+      style={ROAD_REVEAL}
     />
   );
 }

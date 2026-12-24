@@ -4020,6 +4020,7 @@ export function App() {
             <FieldFailure label={environment.label} recovery={environmentRecovery} />
           ) : environment.renderer === "vertigo" ? (
             <Interstate7Field
+              getLiveSignal={getLiveSignal}
               speed={speed}
               theme={theme}
               reducedMotion={reducedMotion}
