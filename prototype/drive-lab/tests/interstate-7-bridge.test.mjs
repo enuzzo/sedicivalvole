@@ -4,6 +4,10 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   createInterstateLoadDeadline,
+  interstate7ColorIndex,
+  interstate7Fog,
+  interstate7LightGains,
+  interstate7StickWave,
   INTERSTATE7_ENTRY_PHASE_SECONDS,
   INTERSTATE7_LOAD_TIMEOUT_MS,
   interstate7EffectTargets,
@@ -178,4 +182,48 @@ test("maps every body-colour theme onto all original scene colour groups", () =>
       assert.ok(color.every((channel) => channel >= 0 && channel <= 1));
     }
   }
+});
+
+test("braking narrows and slows the road by its live depth, not in one step", () => {
+  const idle = interstate7EffectTargets(90, null, 0), half = interstate7EffectTargets(90, null, 0.5), full = interstate7EffectTargets(90, null, 1);
+  assert.ok(idle.fovTarget > half.fovTarget && half.fovTarget > full.fovTarget);
+  assert.ok(idle.playbackRate > half.playbackRate && half.playbackRate > full.playbackRate);
+  assert.deepEqual(full, interstate7EffectTargets(90, "UNDERWATER"));
+  assert.deepEqual(interstate7EffectTargets(90, null, 4), full);
+});
+
+test("silence leaves every light at its palette colour, and music and braking move them", () => {
+  assert.deepEqual(interstate7LightGains(), { left: 1, right: 1, sticks: 1, markings: 1, heat: 0 });
+  const between = interstate7LightGains({ presence: 1, beat: 0, bass: 0 }), kick = interstate7LightGains({ presence: 1, beat: 1, bass: 1 });
+  assert.ok(kick.left / between.left > 1.4 && kick.markings > between.markings && kick.right > between.right);
+  const braking = interstate7LightGains({ brake: 1 });
+  assert.ok(braking.left > 1 && braking.right < 0.6 && braking.sticks < 0.6);
+});
+
+test("the beat's wave leaves the car along the roadside and is over before it repeats itself", () => {
+  const peak = (seconds) => { let best = 0, at = 0; for (let d = 0; d <= 400; d += 2) { const v = interstate7StickWave(d, seconds, 1); if (v > best) { best = v; at = d; } } return at; };
+  assert.ok(peak(0.1) < peak(0.4) && peak(0.4) < peak(0.7));
+  assert.equal(interstate7StickWave(200, 0.4, 0), 0);
+  assert.equal(interstate7StickWave(200, 2, 1), 0);
+  assert.equal(interstate7StickWave(200, Infinity, 1), 0);
+});
+
+test("a lane is not one colour, and both lights of a car agree", () => {
+  for (let lane = 0; lane < 3; lane += 1) {
+    const colors = new Set();
+    for (let car = lane; car < 40; car += 3) colors.add(interstate7ColorIndex(car * 2, 3, true));
+    assert.equal(colors.size, 3);
+  }
+  for (let car = 0; car < 40; car += 1) assert.equal(interstate7ColorIndex(car * 2, 3, true), interstate7ColorIndex(car * 2 + 1, 3, true));
+});
+
+test("the night closes sooner as the view widens, and always beyond the near road", () => {
+  const rest = interstate7Fog(0), fast = interstate7Fog(1);
+  assert.ok(fast.far < rest.far && fast.near < rest.near && fast.far - fast.near > 60);
+  assert.deepEqual(interstate7Fog(4), fast);
+});
+
+test("the road receives the live music and brake signal", async () => {
+  const app = await readFile(new URL("../src/App.jsx", import.meta.url), "utf8");
+  assert.match(app, /<Interstate7Field\s+getLiveSignal=\{getLiveSignal\}/);
 });
