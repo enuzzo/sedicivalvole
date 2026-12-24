@@ -2249,6 +2249,6 @@ On the listen drive, against FRACTURE at 30, 70 and 125 km/h: -18.6, -16.8 and -
 (-18.3, -16.3, -15.7); below 70 Hz and between 120 and 300 Hz within 1.2 dB; same peak
 (-3.9 dB) and same cost.
 
-Open: in both final orders NIGHTCAST won groove, acceleration and the motorway, and
+Open: in both final orders NIGHTCAST won groove and the motorway, and
 FRACTURE won the tune and the night drive. Listeners still cannot sing NIGHTCAST's chorus
 back, and hear its hats and its double chorus as long at a steady 120 km/h.

@@ -108,6 +108,11 @@ gives every recorded build with its commit where the stamp carries one. The
 script never reads or copies an environment file. Details:
 [Delivery / Rollback](agent-guide/delivery.md#rollback).
 
+An older build does not ship the files a newer one added. The gate admits them on the
+server by identity and never deletes them: engine sounds are named after their own hash,
+and every file added under `artwork/news`, like the NIGHTCAST cover, has its line in
+`ADDED_ARTWORK_HASHES` of the deploy script. A test fails when a line is missing.
+
 ## Development policy
 
 During this private development phase, the current verified product build is deployed directly to the canonical root after user approval. Diagnostics remain accessible from the product's integrated report. Do not publish credentials, `_references/`, source archives, or local-only files.

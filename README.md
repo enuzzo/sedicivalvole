@@ -194,10 +194,12 @@ in [the night implementation](docs/NIGHT-IMPLEMENTATION-2026-09-07.md).
 - ✅ Modular Aperture selected after exactly three revised Product Design directions;
 - ✅ twelve choices in the shared Flux Visual catalogue: ten rendered environment families—procedural Aperture, byte-identical upstream Interstate 7 Vertigo, the original architectural Meridian environment, lazy-loaded OpenFreeMap ATLAS, source-faithful Rezmason Drivey, PRTCL, and the lazy `GRADIENT 08` family, Air Atlas, the Veduta trial and the original BASALT 12 stone field—plus the separate DISCOVER 07 Passenger Index and STATS FOR NERDS 09 destinations. A persistent in-visual `VARIANT` control cycles Gradient through Japanese Mist, Acid Orchard, and Chromatic Silk. Drivey keeps one forward view with Normal/Wire rendering; PRTCL has two active types and Gradient three variants. Internal choice counts are omitted from catalogue cards. Aperture uses one longitudinal grid origin across all four tunnel planes so their depth cuts meet at the corners. The initial Instrument Deck and running Visual library fit the complete catalogue at `773 × 601` without pretending that Discover is a renderer;
 - 🛑 PRIMORDIAL and WAKE were rejected after visual review and have been removed from the catalog, runtime, tests, and current QA surface. PLUMB remains retired, SLIP remains proposal-only, and Aperture remains the accepted fresh-session fallback;
+- ✅ What's new: one page above the start panel that is changelog and guide at once, with a "Try it now" for every item, and a compact splash shown once per release;
 - ✅ GPS/Demo speed source, icon-only Mute, a fixed `130 km/h` audiovisual response ceiling with truthful higher-speed display, 10 curated palettes, and an integrated capability report;
 - ✅ local-only speed processing and a coordinate-free session report; while selected, ATLAS keeps the complete driven route in bounded session memory, compacts older detail without deleting the trip origin, and never copies the route into technical diagnostics. The separate Travel Report includes it only after an explicit export selection. It discloses its OpenFreeMap tile and rounded-cell Open-Meteo/Copernicus terrain-elevation requests; Wikimedia reading is available in Discover and Atlas place cards;
 - ✅ ATLAS now fills the map with Natural pastel or Palette colors, wider Follow/Area/Trip framing and real Wikipedia POIs. A compact photo card opens the full localized article over the same map. Stats for Nerds is an independent lazy passenger sheet with speed/altitude traces, speed bands, elevation estimates, heading, observed network traffic and system metrics; Session report makes it reachable from Music and Engine. GPS gaps and missing data remain explicit. [Architecture and original report design](docs/ATLAS-STATS-REPORT-PLAN-2026-09-07.md).
 - ✅ FRACTURE, a song in F minor played live by a band the browser builds for itself: seventeen instruments computed from fixed seeds in a worker during the Intro, with no recording and no download; six tempo gears from 84 to 130 BPM that change only after an announced turn; and, above `66 km/h`, a verse, pre-chorus, chorus and bridge that the road conducts;
+- ✅ NIGHTCAST, the band's second song, in D minor from 70 to 118 BPM: the same instruments after dark, half-time in town and a wide chorus on the fast road. It downloads nothing more;
 - ✅ JUNCTION, a sampled production built as one synchronous performance at a time: 24 complete eight-bar clips from 76 distinct recordings, one stable E-minor harmonic grammar, native 127–168 BPM pacing, six slowly evolving clockless PARK voicings without beat or bass, four-second rhythm entrances/releases, one 5.8 MB segmented Opus bank, recent-take avoidance, and no rave lead, tonal second deck, or loose source samples;
 - ✅ NIGHTSHIFT, the third adaptive score: 18 complete eight-bar synth-pop
   performances, one project-authored A-minor grammar and native 85–140 BPM
@@ -257,10 +259,9 @@ track. Pace and genre use full-surface one-tap chips with standard media icons;
 Pace occupies a narrow vertical rail and the fifteen genres use the remaining
 space as a readable `5 × 3` grid at the Tesla viewport, while six track rows,
 the player, and complete credit remain visible without scrolling.
-Play the Road lists only JUNCTION, FRACTURE, and NIGHTSHIFT, each with its own
-cover and listener-facing description. JUNCTION and NIGHTSHIFT occupy the two
-sampled cards on the first row; FRACTURE occupies the full-width responsive-
-generative row below. Its deterministic fresh mix changes every 30 minutes;
+Play the Road lists only JUNCTION, FRACTURE, NIGHTSHIFT, and NIGHTCAST, each with
+its own cover and listener-facing description, two by two. FRACTURE and NIGHTCAST
+are computed while they play. The Soundtrack's deterministic fresh mix changes every 30 minutes;
 every explicit Featured press chooses a different random Illobo recording when
 alternatives exist and starts it from `0:00`. An unfiltered Soundtrack start belongs explicitly to
 Jamendo Library; `PLAY FEATURED` switches to and immediately starts Illobo's
@@ -331,9 +332,9 @@ Confirmed product modes:
 
 Shared foundations include the GPS/Demo speed source, integrated diagnostics, master Stop/Mute, reduced motion, renderer fallback, and touch-first safety behavior. The mode switch will remain clearly identifiable and reachable from both experiences.
 
-The current music library has three selectable authored works: generative
-AudioWorklet score **FRACTURE** and sampled adaptive productions **JUNCTION**
-and **NIGHTSHIFT**. Four later directions remain `IN PREPARATION`. Their musical quality and
+The current music library has four selectable authored works: the band songs
+**FRACTURE** and **NIGHTCAST**, computed in an AudioWorklet, and the sampled adaptive
+productions **JUNCTION** and **NIGHTSHIFT**. Three later directions remain `IN PREPARATION`. Their musical quality and
 relationship to real acceleration remain pending a Tesla listening test.
 
 ## Quick start
@@ -381,9 +382,10 @@ See [`docs/TECHNICAL-DIRECTION.md`](docs/TECHNICAL-DIRECTION.md).
 
 ## Versioning and changelog
 
-[`VERSION`](VERSION) is the only SemVer source of truth. `0.0.0` means there is
-no release yet. The build injects the version into diagnostics; the splash shows
-the separate `YYYYMMDD-HHMM` build stamp used for publication evidence.
+[`VERSION`](VERSION) is the only SemVer source of truth; `0.1.0` (December 24,
+2026) is the first numbered version. The build injects it into diagnostics and
+the What's new page, next to the separate `YYYYMMDD-HHMM` build stamp used for
+publication evidence.
 
 All relevant changes are recorded in [`CHANGELOG.md`](CHANGELOG.md), with work in `Unreleased` until an explicit release is approved.
 

@@ -16,10 +16,6 @@ the [DEPLOY release table](DEPLOY.md#release-table).
   the same morning), with its checks in [DEPLOY](DEPLOY.md#basalt-and-refined-visuals--2026-12-24).
   None of the new visuals has been seen in the car. The
   Veduta real-car trial of October 23 remains part of it.
-- **Playable by the audio engine, not offered in the app:** NIGHTCAST, the band's
-  second song (D minor, `70–118 BPM`). It stays "preparing" until the owner has chosen
-  its cover and seen the library with four scores; he has not heard it yet. The
-  development Lab can play it.
 - **In the repository, not in the app:** the first three climbs of FRACTURE, the old
   NIGHTCAST draft and LOWTIDE. The jungle FRACTURE that was
   live until December 23 (`score-core.js` and its modules) stays unbundled as a way back
@@ -95,11 +91,16 @@ the product remains experimental.
   passenger destinations DISCOVER and STATS FOR NERDS. Aperture, Meridian and
   PRTCL bend with fresh, trusted GPS heading and return to neutral on loss or
   reduced motion; in Play the Road they also answer the beat. BASALT 12, a field of
-  stone columns, is implemented and not yet published: [Basalt](VISUAL-BASALT-2026-12-24.md). [Visuals](agent-guide/visuals.md).
+  stone columns, was published on December 24: [Basalt](VISUAL-BASALT-2026-12-24.md). [Visuals](agent-guide/visuals.md).
+- **What's new.** A key above the start panel opens one page that is both changelog
+  and guide: new now, earlier, how it works. Each item has a picture, the build that
+  brought it and "Try it now", which starts that very thing. A compact splash shows
+  the four main items once per release (`src/news/news-model.js`, `NEWS_ID`).
 - **Play the Road.** JUNCTION (sampled Jungle), FRACTURE (one song played by a
   computed band, `84–130 BPM`, with verse and chorus above `66 km/h`; the owner's
   December 23 choice, which replaces the no-lead, `162–176 BPM` contract) and NIGHTSHIFT (sampled
-  Synth-pop, `85–140 BPM`) are ready. CUTWATER, LOWTIDE, NIGHTCAST and
+  Synth-pop, `85–140 BPM`) are ready, with NIGHTCAST, the band's second song
+  (D minor, `70–118 BPM`; no person has heard it yet). CUTWATER, LOWTIDE and
   STILLWATER are preparing and do not appear on the driving surface.
   [Music](agent-guide/music.md).
 - **Soundtrack.** Illobo Featured recordings and the Jamendo library by pace
@@ -113,7 +114,9 @@ the product remains experimental.
   cluster (LED tachometer, closing shift lights, equal plates, oscilloscope
   traces) and one TAMARRO show-off key; the protected LAB compares Refined and
   Full body. Since November 7 eight more voices from an original combustion
-  synthesizer are public too (owner decision). The LAB compares each against
+  synthesizer are public too (owner decision); since December 24 their valve ticks,
+  exhaust pops and parked start come from
+  [generated sounds](ENGINE-FOLEY-2026-12-24.md). The LAB compares each against
   Rosso and, since December 22, against three unreleased candidates of itself;
   car listening remains open.
   [Engine](agent-guide/engine.md).

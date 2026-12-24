@@ -15,7 +15,7 @@ active one is always unmistakable. Public selectors say **Music / Engine**;
 | Mode | Sound | Picture |
 | --- | --- | --- |
 | **Engine** | Eleven voices: Mono, Rosso and Touring from declared-MIT recordings, and eight from an original combustion synthesizer: V8 Cross-plane, V8 Flat-plane, Flat-Six, V10, V12, Five Turbo, Boxer Rumble, Straight Six | A race cluster: LED tachometer, shift lights, plates and oscilloscope traces, with one TAMARRO key |
-| **Music** | *Play the Road*: three adaptive scores, FRACTURE, JUNCTION and NIGHTSHIFT. *Soundtrack*: Illobo Featured and the Jamendo library, always at authored speed | Aperture, Vertigo, Meridian, Atlas, Drivey, PRTCL, the Gradient family, Air Atlas, the Veduta trial and Basalt, plus the passenger destinations Discover and Stats for Nerds |
+| **Music** | *Play the Road*: four adaptive scores, FRACTURE, JUNCTION, NIGHTSHIFT and NIGHTCAST. *Soundtrack*: Illobo Featured and the Jamendo library, always at authored speed | Aperture, Vertigo, Meridian, Atlas, Drivey, PRTCL, the Gradient family, Air Atlas, the Veduta trial and Basalt, plus the passenger destinations Discover and Stats for Nerds |
 
 ## What they share
 
@@ -60,8 +60,8 @@ bench and the A/B listening route.
 
 ## Still open
 
-Car listening of the combustion voices and of the balance between the three
+Car listening of the combustion voices and of the balance between the four
 scores; sustained frame rate and heat on the Tesla; real-road sensitivity of the
-curves. Four later scores (CUTWATER, LOWTIDE, NIGHTCAST, STILLWATER) are in
-preparation and do not appear while driving; NIGHTCAST is written and waits for its
-cover and the owner's ear.
+curves. Three later scores (CUTWATER, LOWTIDE, STILLWATER) are in
+preparation and do not appear while driving. Nobody has yet heard NIGHTCAST or the
+[generated engine grains and starts](ENGINE-FOLEY-2026-12-24.md) in the car.
