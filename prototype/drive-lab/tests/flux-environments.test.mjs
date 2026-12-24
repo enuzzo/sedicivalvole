@@ -83,7 +83,8 @@ test("keeps Discover seventh and exposes one Gradient 08 family", () => {
 
 test("Aperture shares one longitudinal grid origin across every tunnel plane", () => {
   assert.match(apertureFieldSource, /Every wall shares one exact longitudinal origin/);
-  assert.equal((apertureFieldSource.match(/3\.5 \+ depth - u_flow/g) ?? []).length, 2);
+  // One expression now serves all four walls, so no wall can have its own origin.
+  assert.equal((apertureFieldSource.match(/3\.5 \+ depth - u_flow/g) ?? []).length, 1);
   assert.doesNotMatch(apertureFieldSource, /3\.5 \* u_aspect \+ depth - u_flow/);
 });
 

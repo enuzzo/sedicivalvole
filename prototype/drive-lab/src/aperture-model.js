@@ -76,6 +76,17 @@ export function apertureShaderControls(speedKmh) {
 }
 
 /**
+ * How long the shutter stays open, in plates of travel: under half the distance a
+ * plate really covers in one sixtieth of a second, as on a film camera, so the cuts across the
+ * tunnel blur by their own motion instead of strobing; near the ceiling speed it
+ * opens further and the cuts soften into a pulse along continuous lanes.
+ */
+export function apertureShutter(flowRate, terminalVelocity = 0) {
+  const travel = Math.max(0, Number(flowRate) || 0) / 60;
+  return Math.min(0.95, travel * 0.42 + terminalVelocity * 0.2);
+}
+
+/**
  * The end wall's depth along the Z axis, screen size, and luminance.
  *
  * At 0 km/h the grid sits flat at z = 1.0 (covers 100% of the screen).
@@ -107,7 +118,7 @@ export function aperturePixelRatio(devicePixelRatio, speedKmh, previousRatio = n
 
 /** Light rings alive at once: one per onset, each about a second long. */
 export const APERTURE_RING_COUNT = 3;
-const RING_LIFE_SECONDS = 1.1;
+const RING_LIFE_SECONDS = 0.95;
 const RING_START_DEPTH = 6.4;
 
 /**
@@ -129,7 +140,7 @@ export function advanceApertureRings(state, signal, deltaSeconds, enabled = true
     const life = age / RING_LIFE_SECONDS;
     if (!enabled || !(life < 1)) return [-9, 0];
     // Constant travel in perspective depth reads as constant road speed.
-    return [RING_START_DEPTH * (1 - life) - 0.2, smoothstep(0, 0.16, life) * (1 - life * 0.45)];
+    return [RING_START_DEPTH * (1 - life) - 0.2, smoothstep(0, 0.09, life) * (1 - life * 0.45)];
   });
   return { ages, beatCount: count, rings };
 }

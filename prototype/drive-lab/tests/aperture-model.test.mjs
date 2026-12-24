@@ -8,6 +8,7 @@ import {
   apertureReadout,
   aperturePixelRatio,
   apertureShaderControls,
+  apertureShutter,
   apertureSmoothing,
   apertureWall,
 } from "../src/aperture-model.js";
@@ -128,4 +129,25 @@ test("the tunnel resolution switch at 40 km/h has hysteresis", async () => {
   assert.equal(aperturePixelRatio(1.53, 39, 1.25), 1.25);
   assert.equal(aperturePixelRatio(1.53, 44, 1), 1.25);
   assert.equal(aperturePixelRatio(1.53, 36, 1.25), 1);
+});
+
+test("the shutter follows real travel and never swallows a whole plate", () => {
+  assert.equal(apertureShutter(0), 0);
+  assert.equal(apertureShutter(Number.NaN), 0);
+  let previous = 0;
+  for (let rate = 0; rate <= 17; rate += 1) {
+    const open = apertureShutter(rate);
+    assert.ok(open >= previous && open <= rate / 60, "an open shutter covers no more than the travel of one frame");
+    previous = open;
+  }
+  assert.ok(apertureShutter(16.3, 1) > apertureShutter(16.3, 0));
+  assert.ok(apertureShutter(16.3, 1) < 0.5, "the cuts across the tunnel stay readable at the ceiling speed");
+});
+
+test("Aperture walls close on whole plates and keep a dark, joint-lined corner", () => {
+  assert.match(fieldSource, /floor\(SIDE_LANES \* u_aspect \+ 0\.5\)/, "ceiling and floor take a whole number of plates");
+  // The bend in the shader is the tested offset, solved for the depth of a side wall.
+  assert.match(fieldSource, /u_curve \* \(0\.18 \+ travel \* \(0\.56 \+ 0\.16 \* travel\)\)/);
+  assert.match(fieldSource, /smoothstep\(0\.122, 0\.18, size\), u_voidActive/, "the terminus stays a dark void");
+  assert.doesNotMatch(fieldSource, /fwidth|dFdx/, "derivatives would break along the corners where walls swap");
 });
