@@ -135,7 +135,7 @@
   background: transparent;
   padding: 0;
 }
-.app.phase-running .air-atlas-status-copy { display: inline-block; padding: 3px 7px; background: var(--radar-panel); border-radius: 3px; }
+.app.phase-running .air-atlas-status-copy { display: inline-block; padding: 3px 7px; color: var(--ui-text); background: color-mix(in srgb, var(--ui-surface) 90%, transparent); border-radius: 3px; }
 .app.phase-running.controls-awake .air-atlas-head { top: calc(var(--rail-top) + var(--chrome-size) + 8px); }
 .app.phase-running.controls-awake .air-atlas-head .air-atlas-toolbar { display: none; }
 .app.phase-running .contextual-rail .air-atlas-list {
