@@ -27,6 +27,7 @@ import { takeFractureBand } from "./score/band/worker.js";
 import processorUrl from "./score/worklet/score-processor.js?audio-worklet";
 import { addWorkletModule } from "./worklet-module.js";
 import { createManualEffectsGraph } from "./manual-effects-graph.js";
+import { BAND_SONG_LABELS, isBandSong } from "./score/band/song-names.js";
 import { instrumentBuffers } from "./score/band/supply.js";
 import { createSpeedTracker } from "./engine/speed-tracker.js";
 import { underwaterAudibleDepth } from "./underwater-model.js";
@@ -114,6 +115,11 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
   let arrangementDrive = 0;
   let scoreId = "fracture";
   let requestedScoreId = "fracture";
+  // FRACTURE's lane belongs to the band, and the band knows more than one song.
+  // Lanes own gains, fades and recovery; the interface only hears song names.
+  let bandSong = "fracture";
+  let requestedSong = "fracture";
+  const songOf = (lane) => (lane === "fracture" ? bandSong : lane);
   let scoreStatus = "loading";
   let scoreError = null;
   let scoreSwitchRevision = 0;
@@ -275,13 +281,13 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
           }
         }
       },
-      result: scoreId,
+      result: songOf(scoreId),
     });
   }
 
   async function recoverFromFractureProcessorError(event) {
     if (!running || fractureReadyState === "error") return;
-    const error = event instanceof Error ? event : new Error("FRACTURE audio processor stopped unexpectedly");
+    const error = event instanceof Error ? event : new Error(`${BAND_SONG_LABELS[bandSong]} audio processor stopped unexpectedly`);
     fractureReadyState = "error";
     fractureReadyError = error;
     const failedNode = node;
@@ -313,7 +319,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       arrangement = fallback.getState();
       publishArrangement(arrangement);
       onScoreRecovery?.({
-        failedScoreId: "fracture",
+        failedScoreId: requestedSong,
         activeScoreId: "junction",
         message: error.message,
       });
@@ -365,6 +371,8 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
         publishArrangement(arrangement);
       };
       node.connect(fractureGain);
+      // A new processor starts with FRACTURE unless it is told before its first block.
+      if (bandSong !== "fracture") post("SONG", { id: bandSong });
       post("MUTE", { muted: muted || sourceMode === "engine" });
       post("SPEED", { speed });
       post("BRAKE", { brake: underwaterAudibleDepth(sentBrake ?? 0) });
@@ -403,6 +411,12 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       schedule: window.setTimeout ?? globalThis.setTimeout,
       cancel: window.clearTimeout ?? globalThis.clearTimeout,
     }).catch(() => {});
+  }
+
+  function playBandSong(id) {
+    if (bandSong === id) return;
+    bandSong = id;
+    post("SONG", { id });
   }
 
   function post(type, payload) {
@@ -565,6 +579,11 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       requestedScoreId = nextScoreId === "junction"
         ? "junction"
         : nextScoreId === "nightshift" ? "nightshift" : "fracture";
+      if (requestedScoreId === "fracture") {
+        requestedSong = isBandSong(nextScoreId) ? nextScoreId : "fracture";
+        // Not built yet: it is born with the song it was asked for.
+        if (!node) bandSong = requestedSong;
+      }
       const revision = ++scoreSwitchRevision;
       scoreError = null;
       if (requestedScoreId === "fracture") {
@@ -573,9 +592,9 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
           // Leaving a score that is playing, the band comes in complete enough
           // to stand on its own; a slow computer does not hold it for ever.
           if (ready && scoreId !== "fracture" && band) await bandStanding(band);
-          if (!running || requestedScoreId !== "fracture" || revision !== scoreSwitchRevision) return scoreId;
+          if (!running || requestedScoreId !== "fracture" || revision !== scoreSwitchRevision) return songOf(scoreId);
           if (!ready || fractureReadyState !== "ready") {
-            const message = fractureReadyError?.message || "FRACTURE did not load";
+            const message = fractureReadyError?.message || `${BAND_SONG_LABELS[bandSong]} did not load`;
             let fallbackError = null;
             try {
               await ensureJunction().setActive(true, { externalEntranceFade: true });
@@ -584,7 +603,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
               // intentionally keeps its zero-beat harmonic bed active.
               fallbackError = error;
             }
-            if (!running || requestedScoreId !== "fracture" || revision !== scoreSwitchRevision) return scoreId;
+            if (!running || requestedScoreId !== "fracture" || revision !== scoreSwitchRevision) return songOf(scoreId);
             const detail = fallbackError
               ? `${message}; JUNCTION native unavailable: ${fallbackError?.message || fallbackError}`
               : message;
@@ -592,13 +611,14 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
           }
 
           scoreId = "fracture";
+          playBandSong(requestedSong);
           const transition = beginScoreCrossfade("fracture");
           if ((!junction && !nightshift) || transition.endAt <= context.currentTime + 0.01) {
             scoreStatus = "ready";
             return Promise.allSettled([
               junction?.setActive(false),
               nightshift?.setActive(false),
-            ]).then(() => "fracture");
+            ]).then(() => songOf("fracture"));
           }
           scoreStatus = "transitioning";
           return finishScoreCrossfade("fracture", revision, transition, {
@@ -611,7 +631,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       if (requestedScoreId === "nightshift") {
         scoreStatus = "loading";
         return ensureNightshift().setActive(true).then(() => {
-          if (!running || requestedScoreId !== "nightshift" || revision !== scoreSwitchRevision) return scoreId;
+          if (!running || requestedScoreId !== "nightshift" || revision !== scoreSwitchRevision) return songOf(scoreId);
           scoreId = "nightshift";
           arrangement = ensureNightshift().getState();
           publishArrangement(arrangement);
@@ -621,13 +641,13 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
             deactivateJunction: true,
           });
         }).catch(async (error) => {
-          if (!running || requestedScoreId !== "nightshift" || revision !== scoreSwitchRevision) return scoreId;
+          if (!running || requestedScoreId !== "nightshift" || revision !== scoreSwitchRevision) return songOf(scoreId);
           if (fractureReadyState !== "ready") {
             return commitJunctionSafetyBed(
               `NIGHTSHIFT unavailable: ${error?.message || error}; FRACTURE is unavailable`,
             );
           }
-          requestedScoreId = "fracture";
+          requestedScoreId = "fracture"; requestedSong = bandSong;
           scoreId = "fracture";
           scoreStatus = "error";
           scoreError = error instanceof Error ? error.message : "NIGHTSHIFT did not load";
@@ -644,7 +664,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
       // so selecting a score never creates a loading-shaped hole in the music.
       scoreStatus = "loading";
       return ensureJunction().setActive(true, { externalEntranceFade: true }).then(() => {
-        if (!running || requestedScoreId !== "junction" || revision !== scoreSwitchRevision) return scoreId;
+        if (!running || requestedScoreId !== "junction" || revision !== scoreSwitchRevision) return songOf(scoreId);
         scoreId = "junction";
         scoreStatus = "transitioning";
         const transition = beginScoreCrossfade("junction");
@@ -652,7 +672,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
           deactivateNightshift: true,
         });
       }).catch(async (error) => {
-        if (!running || requestedScoreId !== "junction" || revision !== scoreSwitchRevision) return scoreId;
+        if (!running || requestedScoreId !== "junction" || revision !== scoreSwitchRevision) return songOf(scoreId);
         // A loading FRACTURE worklet is not an audible fallback. Waiting for
         // its bounded deadline would leave JUNCTION's already-running safety
         // bed at zero gain for up to eight seconds, so recover immediately.
@@ -664,7 +684,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
             `JUNCTION native unavailable: ${error?.message || error}; ${fractureDetail}`,
           );
         }
-        requestedScoreId = "fracture";
+        requestedScoreId = "fracture"; requestedSong = bandSong;
         scoreId = "fracture";
         scoreStatus = "error";
         scoreError = error instanceof Error ? error.message : "JUNCTION did not load";
@@ -777,7 +797,7 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
         return {
           ...sampledState,
           scoreWorklets: fractureReady ? "requested" : "deferred",
-          requestedScoreId,
+          requestedScoreId: requestedScoreId === "fracture" ? requestedSong : requestedScoreId,
           scoreStatus,
           scoreError,
           responseCeilingKmh: ROAD_SPEED_CEILING_KMH,
@@ -787,10 +807,10 @@ export function createAudioEngine(onPulse, onEffectChange, onScoreRecovery, {
         };
       }
       return {
-        score: arrangement.scoreId ?? "fracture",
-        scoreLabel: arrangement.scoreLabel ?? "FRACTURE",
+        score: arrangement.scoreId ?? bandSong,
+        scoreLabel: arrangement.scoreLabel ?? BAND_SONG_LABELS[bandSong],
         scoreWorklets: fractureReady ? "requested" : "deferred",
-        requestedScoreId,
+        requestedScoreId: requestedScoreId === "fracture" ? requestedSong : requestedScoreId,
         scoreStatus,
         scoreError,
         scene: arrangement.scene,

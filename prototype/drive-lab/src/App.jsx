@@ -131,6 +131,7 @@ import {
   SHADERGRADIENT_ENVIRONMENTS,
 } from "./flux-environments.js";
 import { FLUX_THEMES, getFluxTheme } from "./flux-themes.js";
+import { isBandSong } from "./score/band/song-names.js";
 import { DEFAULT_GENRE_ID, getScoreGenre, SCORE_GENRES, SCORE_STATUS, readyScoreGenres } from "./score/genres.js";
 import { SplashSignalGate } from "./splash-signal-gate.jsx";
 import { Interstate7Field } from "./interstate-7-field.jsx";
@@ -4502,7 +4503,7 @@ export function App() {
                   <section className="instrument-section" aria-labelledby="diag-audio-title">
                     <div className="instrument-section-heading">
                       <h3 id="diag-audio-title">Audio and resources</h3>
-                      {genreId === "fracture" ? (
+                      {isBandSong(genreId) ? (
                         <button
                           className="instrument-action"
                           type="button"

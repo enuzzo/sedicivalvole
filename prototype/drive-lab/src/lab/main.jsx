@@ -60,6 +60,7 @@ const MACROS = Object.freeze([
 const MUSIC = Object.freeze([
   Object.freeze({ id: "mute", label: "MUTE" }),
   Object.freeze({ id: "fracture", label: "GENERATIVE / FRACTURE" }),
+  Object.freeze({ id: "nightcast", label: "GENERATIVE / NIGHTCAST" }),
   Object.freeze({ id: "junction", label: "GENERATIVE / JUNCTION" }),
   Object.freeze({ id: "nightshift", label: "GENERATIVE / NIGHTSHIFT" }),
   Object.freeze({ id: "soundtrack", label: "SOUNDTRACK / JAMENDO" }),

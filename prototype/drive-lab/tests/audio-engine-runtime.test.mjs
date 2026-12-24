@@ -526,6 +526,93 @@ test("a FRACTURE processor error immediately restores JUNCTION instead of fading
   });
 });
 
+const songsSent = (node) => node.port.messages.filter(({ type }) => type === "SONG").map(({ payload }) => payload.id);
+const bandNodes = (context) => context.worklets.filter(({ processorName }) => processorName === "score-processor");
+
+test("NIGHTCAST plays on FRACTURE's lane: one processor, one band, its own name", async () => {
+  await withFakeAudioEnvironment({}, async ({ createAudioEngine, context, bands }) => {
+    const engine = createAudioEngine();
+    assert.equal(await engine.setScore("fracture"), "fracture");
+    const [node] = bandNodes(context);
+    assert.deepEqual(songsSent(node), []);
+    assert.equal(await engine.setScore("nightcast"), "nightcast");
+    assert.equal(engine.getState().requestedScoreId, "nightcast");
+    assert.equal(engine.getState().scoreStatus, "ready");
+    node.port.onmessage({ data: { type: "SNAPSHOT", payload: { scoreId: "nightcast", scoreLabel: "NIGHTCAST" } } });
+    assert.equal(engine.getState().score, "nightcast");
+    assert.equal(engine.getState().scoreLabel, "NIGHTCAST");
+    assert.equal(await engine.setScore("nightcast"), "nightcast");
+    assert.equal(await engine.setScore("fracture"), "fracture");
+    assert.deepEqual(songsSent(node), ["nightcast", "fracture"], "asking twice changes nothing");
+    assert.equal(bandNodes(context).length, 1);
+    assert.equal(bands.length, 1, "a second song baked a second band");
+    engine.destroy();
+  });
+});
+
+test("NIGHTCAST asked for first is what the new processor is born with", async () => {
+  await withFakeAudioEnvironment({}, async ({ createAudioEngine, context }) => {
+    const engine = createAudioEngine(null, null, null, { audioContext: context, deferScoreWorklets: true });
+    assert.equal(await engine.setScore("nightcast"), "nightcast");
+    assert.deepEqual(songsSent(bandNodes(context)[0]), ["nightcast"]);
+    engine.destroy();
+  });
+});
+
+test("NIGHTCAST hands over to a sampled score and back, and the last of several requests wins", async () => {
+  const junction = fakeJunction();
+  await withFakeAudioEnvironment({ junction }, async ({ createAudioEngine, context }) => {
+    const engine = createAudioEngine();
+    await engine.setScore("nightcast");
+    const [node] = bandNodes(context);
+    assert.equal(await engine.setScore("junction"), "junction");
+    assert.equal(context.gains[3].gain.value, 0);
+    assert.equal(context.gains[4].gain.value, 1);
+    assert.equal(await engine.setScore("nightcast"), "nightcast");
+    assert.equal(context.gains[3].gain.value, 1);
+    assert.equal(context.gains[4].gain.value, 0);
+
+    const answers = await Promise.all([
+      engine.setScore("fracture"), engine.setScore("junction"), engine.setScore("fracture"), engine.setScore("nightcast"),
+    ]);
+    assert.equal(answers.at(-1), "nightcast");
+    assert.equal(engine.getState().requestedScoreId, "nightcast");
+    assert.deepEqual(songsSent(node), ["nightcast"], "a request that was overtaken still changed the song");
+    assert.equal(await engine.setScore("junction"), "junction");
+    assert.equal(await engine.setScore("fracture"), "fracture");
+    assert.equal(songsSent(node).at(-1), "fracture");
+    engine.destroy();
+  });
+});
+
+test("a failed bank leaves the band playing the song it was on, and says so", async () => {
+  const junction = fakeJunction([new Error("native bank unavailable")]);
+  await withFakeAudioEnvironment({ junction }, async ({ createAudioEngine }) => {
+    const engine = createAudioEngine();
+    await engine.setScore("nightcast");
+    assert.equal(await engine.setScore("junction"), "nightcast");
+    assert.equal(engine.getState().requestedScoreId, "nightcast");
+    engine.destroy();
+  });
+});
+
+test("a processor that dies under NIGHTCAST is named, and the next one plays NIGHTCAST again", async () => {
+  const recoveries = [];
+  await withFakeAudioEnvironment({}, async ({ createAudioEngine, context }) => {
+    const engine = createAudioEngine(undefined, undefined, (recovery) => recoveries.push(recovery));
+    await engine.setScore("nightcast");
+    bandNodes(context)[0].onprocessorerror(new Event("processorerror"));
+    await Promise.resolve();
+    assert.deepEqual(recoveries, [{
+      failedScoreId: "nightcast", activeScoreId: "junction", message: "NIGHTCAST audio processor stopped unexpectedly",
+    }]);
+    assert.equal(await engine.setScore("nightcast"), "nightcast");
+    assert.equal(bandNodes(context).length, 2);
+    assert.deepEqual(songsSent(bandNodes(context)[1]), ["nightcast"]);
+    engine.destroy();
+  });
+});
+
 test("the vehicle-effects master gates audio without suppressing braking telemetry", async () => {
   const effects = [];
   await withFakeAudioEnvironment({}, async ({ createAudioEngine, context, timers }) => {
