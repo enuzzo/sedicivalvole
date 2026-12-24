@@ -2220,3 +2220,35 @@ tune, too loud and apart from the band. Measurement agreed on all three.
 
 The song became FRACTURE in the app the same day. On the same drive it reads -17.0 LUFS
 against -16.7 for the jungle score, and costs 3.7% of one core at 125 km/h against 5.6%.
+
+### A second song for the same band — December 24, 2026
+
+NIGHTCAST (`src/score/band/nightcast.js`) uses FRACTURE's instruments, player and rules
+with other notes: D minor with a major fourth (G13), 70 to 118 BPM, half time at town
+speed, a hook that falls and answers upwards. The band's processor changes song in half
+a second each way with the instruments it already holds, and starts the new one in the
+gear of the road: nothing is downloaded or baked again.
+
+Codex heard it blind next to FRACTURE, in both orders, with an identical pair as control
+(recognised as identical). What was confirmed:
+
+- **Two songs on one band are told apart by notes and rhythm.** They were heard as two
+  compositions of one family. Key and tempo alone would not do it; a test refuses
+  a line or a walk of chords borrowed from the other song.
+- **Taking away can take the drive away too.** At 125 km/h the electric piano stood 5 dB
+  above the tune and tired every listener. Two thin touches a bar repaired the balance
+  and lost the motorway. Drive came back from the feet, not from the chords: a kick on
+  every beat and a running bass, with the keys leaning on the off-beats.
+- **Look for a dip one bar before the place where it is heard.** "It loses energy as it
+  accelerates" was not the climb: the fill before it emptied kick and snare, 2 dB down
+  for a second. A fill decorates the beat and does not stop it.
+- **A slow song has long pages.** At 97 BPM a page lasts ten seconds, so a short push can
+  end before the form can answer it.
+
+On the listen drive, against FRACTURE at 30, 70 and 125 km/h: -18.6, -16.8 and -15.0 LUFS
+(-18.3, -16.3, -15.7); below 70 Hz and between 120 and 300 Hz within 1.2 dB; same peak
+(-3.9 dB) and same cost.
+
+Open: in both final orders NIGHTCAST won groove, acceleration and the motorway, and
+FRACTURE won the tune and the night drive. Listeners still cannot sing NIGHTCAST's chorus
+back, and hear its hats and its double chorus as long at a steady 120 km/h.

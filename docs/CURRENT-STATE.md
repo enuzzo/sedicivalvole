@@ -16,8 +16,12 @@ the [DEPLOY release table](DEPLOY.md#release-table).
   the same morning), with its checks in [DEPLOY](DEPLOY.md#basalt-and-refined-visuals--2026-12-24).
   None of the new visuals has been seen in the car. The
   Veduta real-car trial of October 23 remains part of it.
-- **In the repository, not in the app:** the first three climbs of FRACTURE, and
-  NIGHTCAST and LOWTIDE, waiting for the owner's choice. The jungle FRACTURE that was
+- **Playable by the audio engine, not offered in the app:** NIGHTCAST, the band's
+  second song (D minor, `70–118 BPM`). It stays "preparing" until the owner has chosen
+  its cover and seen the library with four scores; he has not heard it yet. The
+  development Lab can play it.
+- **In the repository, not in the app:** the first three climbs of FRACTURE, the old
+  NIGHTCAST draft and LOWTIDE. The jungle FRACTURE that was
   live until December 23 (`score-core.js` and its modules) stays unbundled as a way back
   until the owner has heard the new one in the car.
 - Rollback: `scripts/rollback-release.sh <tag-or-commit> [--publish]`, with the

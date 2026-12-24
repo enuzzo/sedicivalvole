@@ -63,4 +63,5 @@ bench and the A/B listening route.
 Car listening of the combustion voices and of the balance between the three
 scores; sustained frame rate and heat on the Tesla; real-road sensitivity of the
 curves. Four later scores (CUTWATER, LOWTIDE, NIGHTCAST, STILLWATER) are in
-preparation and do not appear while driving.
+preparation and do not appear while driving; NIGHTCAST is written and waits for its
+cover and the owner's ear.
