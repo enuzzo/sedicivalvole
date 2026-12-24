@@ -633,6 +633,12 @@ test("Atlas bounds map density and consolidates marker animation work", () => {
   assert.match(atlasSource, /ATLAS_MARKER_UPDATE_INTERVAL_MS/);
 });
 
+test("a place at the kerb never hides the car, and still takes the tap", () => {
+  const layer = (selector) => Number(styles.match(new RegExp(`\\${selector} \\{[^}]*z-index: (\\d+)`))[1]);
+  assert.ok(layer(".atlas-vehicle") > layer(".atlas-pois"));
+  assert.match(styles, /\.atlas-vehicle \{[^}]*pointer-events: none/);
+});
+
 test("Atlas shows an integrated compass and coordinate-free GPS recovery without a blocking waiting splash", () => {
   assert.doesNotMatch(atlasSource, /NavigationControl/);
   assert.match(atlasSource, /className=\{`atlas-navigation-plaque/);

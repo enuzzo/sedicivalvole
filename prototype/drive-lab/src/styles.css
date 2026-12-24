@@ -2449,7 +2449,8 @@ input:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 .atlas-places button.active { color: var(--paper); border-left-color: var(--atlas-accent); background: rgba(255, 255, 255, .045); }
 .atlas-places button span { color: color-mix(in srgb, var(--atlas-accent) 68%, white); font-size: var(--type-body); }
 .atlas-places button strong { overflow: hidden; font-size: var(--type-body); font-weight: var(--font-weight-control); text-overflow: ellipsis; white-space: nowrap; }
-.atlas-vehicle { z-index: 2; width: 40px; height: 40px; pointer-events: none; }
+/* Above the place discs (3): a place at the kerb must not hide the car. Taps still reach the place. */
+.atlas-vehicle { z-index: 4; width: 40px; height: 40px; pointer-events: none; }
 .atlas-vehicle svg { position: absolute; inset: 0; overflow: visible; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .5)); }
 .atlas-vehicle :is(path, circle) { fill: var(--atlas-moving); stroke: #fff; stroke-width: 2.6; stroke-linejoin: round; paint-order: stroke; }
 .atlas-vehicle[data-heading="known"] circle,
