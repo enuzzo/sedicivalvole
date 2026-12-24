@@ -13,7 +13,7 @@ try {
   Object.defineProperty(navigator,'geolocation',{value:{watchPosition(cb){setTimeout(()=>cb(fix()),100);setTimeout(()=>cb(fix()),600);return 1;},clearWatch(){},getCurrentPosition(cb){cb(fix());}}});
   const AC=window.AudioContext;window.__meters=[];window.AudioContext=class extends AC{createAnalyser(){const a=super.createAnalyser();window.__meters.push(a);return a;}};
  });
- await page.goto(evidence.url);await page.locator('.cockpit-build').waitFor({state:'attached'});evidence.build=await page.locator('.cockpit-build').innerText();if(process.env.EXPECT_BUILD)assert.equal(evidence.build,process.env.EXPECT_BUILD);await page.getByRole('button',{name:'Engine',exact:true}).click();await page.getByRole('button',{name:'START ENGINE',exact:true}).click();
+ await page.goto(evidence.url);await page.locator('.intro-build').waitFor({state:'attached'});evidence.build=(await page.locator('.intro-build').innerText()).replace('BUILD ','');if(process.env.EXPECT_BUILD)assert.equal(evidence.build,process.env.EXPECT_BUILD);await page.getByRole('button',{name:'Engine',exact:true}).click();await page.getByRole('button',{name:'START ENGINE',exact:true}).click();
  await page.getByText('SAMPLE ENGINE',{exact:true}).waitFor({timeout:30000});
  const left=page.getByRole('button',{name:'TAMARRO left',exact:true}),right=page.getByRole('button',{name:'TAMARRO right',exact:true});
  for(const name of ['Mono','Rosso','Touring']) {

@@ -14,7 +14,7 @@ try {
    Object.defineProperty(navigator,'geolocation',{value:{watchPosition(cb){return setInterval(()=>cb(fix()),150);},clearWatch(id){clearInterval(id);},getCurrentPosition(cb){cb(fix());}}});
    const AC=window.AudioContext;window.__meters=[];window.AudioContext=class extends AC{createAnalyser(){const a=super.createAnalyser();window.__meters.push(a);return a;}};
   });
-  await page.goto(evidence.url);await page.locator('.cockpit-build').waitFor();evidence.build=await page.locator('.cockpit-build').innerText();if(process.env.EXPECT_BUILD)assert.equal(evidence.build,process.env.EXPECT_BUILD);
+  await page.goto(evidence.url);await page.locator('.intro-build').waitFor();evidence.build=(await page.locator('.intro-build').innerText()).replace('BUILD ','');if(process.env.EXPECT_BUILD)assert.equal(evidence.build,process.env.EXPECT_BUILD);
   await page.getByRole('button',{name:'Engine',exact:true}).click();await page.locator('.cockpit-engine-profiles button').filter({hasText:name}).click();await page.getByRole('button',{name:'START ENGINE',exact:true}).click();await page.getByText('SAMPLE ENGINE',{exact:true}).waitFor({timeout:60000});
   if(name==='Mono'){
    await page.getByText('IDLE · NO SPEED SIGNAL',{exact:true}).waitFor();await page.waitForTimeout(6100);assert.equal(await page.locator('.engine-tach').getAttribute('aria-valuenow'),'1000');assert.equal(await page.locator('.engine-rev:disabled').count(),2);await page.screenshot({path:out+'/no-speed-signal.png'});

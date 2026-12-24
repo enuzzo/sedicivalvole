@@ -26,7 +26,9 @@ test("every news item shows a picture that exists and starts something that exis
   for (const { id, build } of items) if (build) assert.match(build, /^20\d{6}-\d{4}$/, id);
   assert.ok(NEWS_CHAPTERS.find(({ id }) => id === "earlier").items.every(({ build }) => build), "earlier things name their build");
   assert.equal(SPLASH_ITEMS.length, 4);
-  for (const { short } of SPLASH_ITEMS) assert.ok(short.length <= 32);
+  for (const { short, action } of SPLASH_ITEMS) assert.ok(short.length <= 32 && action.length <= 16);
+  assert.equal(new Set(SPLASH_ITEMS.map(({ action }) => action)).size, 4, "each poster says what it starts");
+  for (const chapter of NEWS_CHAPTERS) assert.ok(chapter.items.length <= 5, "the list shows five rows without scrolling");
 });
 
 test("the splash opens once per release and never interrupts a scripted browser", () => {

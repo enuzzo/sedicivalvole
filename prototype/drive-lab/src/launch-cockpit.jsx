@@ -50,7 +50,7 @@ export function LaunchCockpit({ mode, onMode, musicId, onMusic, selection, lucky
     <section className="launch-cockpit" aria-label="Choose your drive" inert={picker ? true : undefined}>
       <header className="cockpit-heading">
         <img src={markUrl} alt="" aria-hidden="true" />
-        <div className="cockpit-wordmark"><h1>sedicivalvole</h1><small>Drive responsibly</small></div><small className="cockpit-build">{build}</small>
+        <div className="cockpit-wordmark"><h1>sedicivalvole</h1><small>Drive responsibly</small></div>
         <button type="button" onClick={() => setPicker('about')} aria-haspopup="dialog">About</button>
         <SupportButton onClick={onSupport} />
       </header>

@@ -12,6 +12,8 @@
 }
 .app[data-phone-layout] .splash:has(.launch-cockpit) { padding: calc(var(--phone-top) + 56px) var(--phone-right) calc(var(--phone-bottom) + 44px) var(--phone-left); }
 .app[data-phone-layout] .launch-cockpit { max-height: 100%; }
+/* The panel scrolls on a short phone; START stays at its foot, always in reach. */
+.app[data-phone-layout] .cockpit-start-row { position: sticky; bottom: 0; z-index: 2; background: var(--ui-surface); box-shadow: 0 14px 0 var(--ui-surface); }
 .app[data-phone-layout] .intro-diagnostics { top: calc(var(--phone-top) + 4px); right: var(--phone-right); }
 .app[data-phone-layout] .intro-build { right: var(--phone-right); bottom: calc(var(--phone-bottom) + 12px); }
 .app[data-phone-layout] .cockpit-footer { left: var(--phone-left); right: var(--phone-right); bottom: var(--phone-bottom); }

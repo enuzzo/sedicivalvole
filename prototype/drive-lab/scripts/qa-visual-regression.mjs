@@ -43,7 +43,7 @@ const FREEZE_CSS = `
   *, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }
   canvas, iframe, video, .field-canvas, .splash canvas { visibility: hidden !important; }
   .splash, .experience, .app { background: #101114 !important; }
-  .intro-build, .cockpit-build, .intro-diagnostics, .intro-cache-reset { visibility: hidden !important; }
+  .intro-build, .intro-diagnostics, .intro-cache-reset { visibility: hidden !important; }
 `;
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || undefined, args: ["--mute-audio", "--font-render-hinting=none", "--disable-lcd-text"] });

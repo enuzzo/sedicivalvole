@@ -12,7 +12,7 @@ async function setup(){
  await page.route('**/api/send-diagnostic.php',r=>{evidence.sends++;return r.abort();});
  await page.addInitScript(()=>{localStorage.setItem('sedicivalvole.preferences.v2',JSON.stringify({musicMode:'soundtrack',soundtrackSelection:{kind:'genre',id:'jazz'}}));const fix=()=>({timestamp:Date.now(),coords:{speed:0,accuracy:5,latitude:0,longitude:0}});Object.defineProperty(navigator,'geolocation',{value:{watchPosition(cb){setTimeout(()=>cb(fix()),100);setTimeout(()=>cb(fix()),600);return 1;},clearWatch(){},getCurrentPosition(cb){cb(fix());}}});
  const play=HTMLMediaElement.prototype.play;window.__played=[];window.__media=[];HTMLMediaElement.prototype.play=function(){window.__played.push(this.currentSrc||this.src);if(!window.__media.includes(this))window.__media.push(this);return play.call(this);};});
- await page.goto(evidence.url);await page.getByRole('button',{name:'Music',exact:true}).waitFor();assert.equal(await page.locator('.cockpit-build').innerText(),evidence.build);return {page,context};
+ await page.goto(evidence.url);await page.getByRole('button',{name:'Music',exact:true}).waitFor();assert.equal((await page.locator('.intro-build').innerText()).replace('BUILD ',''),evidence.build);return {page,context};
 }
 async function report(page){await page.locator('.app').click({position:{x:300,y:220}});await page.locator('.topbar-mark').click();await page.getByRole('button',{name:'SHOW RAW',exact:true}).click();const r=JSON.parse(await page.locator('pre').innerText());assert.equal(r.app.build,evidence.build);assert.equal(r.app.commit,evidence.commit);await page.getByRole('button',{name:'Close session report',exact:true}).click();return r;}
 try{
