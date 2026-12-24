@@ -2449,6 +2449,21 @@ input:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
 .atlas-places button.active { color: var(--paper); border-left-color: var(--atlas-accent); background: rgba(255, 255, 255, .045); }
 .atlas-places button span { color: color-mix(in srgb, var(--atlas-accent) 68%, white); font-size: var(--type-body); }
 .atlas-places button strong { overflow: hidden; font-size: var(--type-body); font-weight: var(--font-weight-control); text-overflow: ellipsis; white-space: nowrap; }
+.atlas-vehicle { z-index: 2; width: 40px; height: 40px; pointer-events: none; }
+.atlas-vehicle svg { position: absolute; inset: 0; overflow: visible; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .5)); }
+.atlas-vehicle :is(path, circle) { fill: var(--atlas-moving); stroke: #fff; stroke-width: 2.6; stroke-linejoin: round; paint-order: stroke; }
+.atlas-vehicle[data-heading="known"] circle,
+.atlas-vehicle:not([data-heading="known"]) path { display: none; }
+.atlas-vehicle i {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: var(--atlas-moving);
+  opacity: .16;
+}
+.atlas-vehicle[data-live="true"] i { animation: atlas-vehicle-pulse 2.4s cubic-bezier(.2, .6, .35, 1) infinite; }
+@keyframes atlas-vehicle-pulse { from { opacity: .34; transform: scale(.5); } 80%, to { opacity: 0; transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) { .atlas-vehicle[data-live="true"] i { animation: none; } }
 .atlas-field .maplibregl-ctrl-bottom-left { bottom: 66px; left: 8px; }
 .atlas-field .maplibregl-ctrl-attrib {
   max-width: min(54vw, 340px);
@@ -3874,7 +3889,7 @@ html { font-size: var(--font-size-floor); }
 @media (max-width: 520px) { .stats-heading { padding: 8px 12px; gap: 6px; } .stats-heading h2 { font-size: 17px; } .stats-heading small { font-size: 11px; } .stats-heading button { min-width: 48px; padding: 6px; } .stats-scroll { padding: 0 12px 12px; } .stats-headlines strong { font-size: 25px; } .stats-headlines strong small { display:block; margin: 3px 0 0; } .stats-headlines > div { padding-left: 8px; } .stats-headlines span { font-size: 11px; } .stats-lower { grid-template-columns: 1fr 1fr; } .stats-direction { grid-column: 1 / -1; } .stats-system { grid-template-columns: 1fr; } .stats-main-chart header > span { display:none; } .atlas-framing button { min-width: 54px; padding: 6px; } .atlas-place-card { grid-template-columns: 64px 1fr; } .atlas-place-card > img { width: 64px; height: 90px; } }
 
 .atlas-field .atlas-poi { width: 48px; height: 48px; }
-.app[data-appearance] .atlas-field .maplibregl-ctrl.maplibregl-ctrl-attrib { width: auto; max-width: calc(100vw - 24px); font-size: 14px; line-height: 1.2; padding: 2px 4px; color: #283334; background: #f3f1ebd9; }
+.app[data-appearance] .atlas-field .maplibregl-ctrl.maplibregl-ctrl-attrib { width: auto; max-width: calc(100vw - 24px); font-size: 14px; line-height: 1.2; padding: 2px 4px; color: var(--ui-text); background: color-mix(in srgb, var(--ui-surface) 84%, transparent); }
 .stats-main-chart .stats-trace { height: 155px; }
 .stats-headlines { padding: 12px 0; }
 .stats-range { min-height: 48px; padding: 5px 10px; font-size: 13px; }
@@ -3943,7 +3958,9 @@ html { font-size: var(--font-size-floor); }
 .discover-reader > header h3 { font-size: 19px; }
 .discover-tools { padding: 6px; gap: 5px; }
 .atlas-field .atlas-poi { border: 0; background: transparent; box-shadow: none; font-size: 14px; isolation: isolate; }
-.atlas-poi::before { content: ""; position: absolute; inset: 8px; border: 2px solid white; border-radius: 50%; background: #ce2422; box-shadow: 0 1px 3px #0003; z-index: -1; }
+.atlas-poi::before { content: ""; position: absolute; inset: 8px; border: 2px solid var(--ui-muted); border-radius: 50%; background: var(--ui-surface); box-shadow: 0 1px 3px #0003; z-index: -1; }
+.app[data-appearance] .atlas-field .atlas-poi { color: var(--ui-text); }
+.app[data-appearance] .atlas-field .atlas-poi[aria-pressed="true"] { color: #fff; }
 .atlas-poi[aria-pressed="true"] { outline: none; background: transparent; }
 .atlas-poi[aria-pressed="true"]::before { background: #202629; outline: 2px solid #ce2422; }
 .atlas-camera-controls { position: absolute; right: 12px; top: 142px; z-index: 5; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--ui-line); border-radius: 6px; background: var(--ui-surface); }
@@ -3974,12 +3991,13 @@ html { font-size: var(--font-size-floor); }
 .air-atlas-controls button[aria-label="Reset radar view"] {font-size:13px;}
 .air-atlas-status {position:absolute;top:calc(var(--radar-top) + 60px);left:var(--radar-left);max-width:calc(100% - 24px);padding:3px 7px;background:var(--radar-panel);border-radius:3px;font:13px/1.3 var(--font-data);}
 .aircraft-marker {width:48px;height:48px;display:grid;place-items:center;border:0;background:transparent;padding:0;cursor:pointer;}
-.aircraft-marker > span {display:block;width:42px;height:42px;background:var(--radar-accent);mask-size:contain;mask-repeat:no-repeat;mask-position:center;-webkit-mask-size:contain;-webkit-mask-repeat:no-repeat;-webkit-mask-position:center;filter:drop-shadow(0 1px 2px #000);}
+.aircraft-marker > :is(i,span) {position:absolute;inset:0;width:48px;height:48px;background:center/contain no-repeat;}
+.aircraft-marker > i[hidden] {display:none;}
 .aircraft-marker::before {content:"";position:absolute;inset:2px;border-radius:50%;border:0;box-shadow:none;background:transparent;z-index:-1;}
 .aircraft-marker span.is-unknown {width:17px;height:17px;border-radius:50%;border:2px solid #fff;}
 .aircraft-marker[aria-pressed="true"]::before {border:2px solid var(--radar-ring,#fff);box-shadow:none;background:transparent;}
 .aircraft-marker[aria-pressed="true"] {z-index:1;}
-.aircraft-marker.is-stale > span {opacity:.6;}
+.aircraft-marker.is-stale > :is(i,span) {opacity:.6;}
 .aircraft-distance {display:none;position:absolute;top:49px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:600;color:#fff;background:#080c0ce8;padding:2px 4px;border-radius:3px;pointer-events:none;}
 .aircraft-marker[aria-pressed="true"] .aircraft-distance {display:block;}
 .aircraft-marker > span.is-unknown {width:24px;height:24px;border-radius:0;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);}
@@ -4015,7 +4033,7 @@ html { font-size: var(--font-size-floor); }
 .air-atlas-extra strong {font:15px var(--font-ui);overflow-wrap:anywhere;}
 .air-atlas-extra h3,.air-atlas-extra p {grid-column:1/-1;margin:10px 0 0;font:15px var(--font-ui);}
 .air-atlas-extra p {font:13px/1.4 var(--font-data);color:#d4d8d6;margin:6px 0;}
-.air-atlas-attribution {position:absolute;bottom:var(--radar-bottom);left:0;right:0;display:flex;align-items:center;gap:12px;background:rgba(7,9,9,.72);padding:3px 8px;color:#eeeae0;font:14px/1.4 var(--font-data);}
+.air-atlas-attribution {position:absolute;bottom:var(--radar-bottom);left:0;right:0;display:flex;align-items:center;gap:12px;background:color-mix(in srgb,var(--ui-surface) 84%,transparent);padding:3px 8px;color:var(--ui-text);font:14px/1.4 var(--font-data);}
 .air-atlas-credit-line {min-width:0;flex:1;overflow-x:auto;white-space:nowrap;scrollbar-width:thin;overscroll-behavior-x:contain;}
 .air-atlas-attribution a {color:inherit;}
 .air-atlas-data-use {flex:none;}

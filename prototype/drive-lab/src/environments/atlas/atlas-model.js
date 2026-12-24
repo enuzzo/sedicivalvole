@@ -1,3 +1,8 @@
+import {
+  atlasBuildingColor, atlasCartography, atlasGroundLayers, atlasLabelLayers, atlasLandcoverColor, atlasLanduseColor,
+  atlasMapScheme, atlasRoadCasingColor, atlasRoadColor,
+} from "./atlas-cartography.js";
+
 export const OPENFREEMAP_VECTOR_URL = "https://tiles.openfreemap.org/planet";
 export const WIKIPEDIA_SEARCH_RADIUS_METRES = 10000;
 export const ATLAS_MANUAL_IDLE_MS = 6000;
@@ -14,6 +19,7 @@ export const ATLAS_POSITION_STALE_AFTER_MS = 1500;
 export const ATLAS_TRAVEL_POINT_LIMIT = 4096;
 export const ATLAS_TRAVEL_MINIMUM_DISTANCE_M = 2;
 export const ATLAS_MAXIMUM_PIXEL_RATIO = 1.25;
+/** How often the last stretch of the route line catches up with the vehicle; the vehicle itself moves every frame. */
 export const ATLAS_MARKER_UPDATE_INTERVAL_MS = 125;
 export const ATLAS_JOURNEY_SAMPLE_INTERVAL_MS = 2000;
 export const ATLAS_JOURNEY_HISTORY_LIMIT = 1800;
@@ -724,20 +730,6 @@ export function atlasTravelFeature(points) {
   };
 }
 
-export function atlasVehicleFeature(position, pulse = 0, rippleOpacity = 0.36) {
-  return {
-    type: "FeatureCollection",
-    features: validAtlasPosition(position) ? [{
-      type: "Feature",
-      properties: {
-        pulse: clamp(Number(pulse) || 0, 0, 1),
-        rippleOpacity: clamp(Number(rippleOpacity) || 0, 0, 1),
-      },
-      geometry: { type: "Point", coordinates: [position.longitude, position.latitude] },
-    }] : [],
-  };
-}
-
 const ATLAS_KEYBOARD_INTERACTIVE_SELECTOR = [
   "a[href]",
   "button",
@@ -811,17 +803,15 @@ export function speedToAtlasCamera(speedKmh) {
   };
 }
 
+/**
+ * UNDERWATER sinks the land and lifts the water. Only constant paint values change: a data-driven width would
+ * rebuild every loaded tile in the middle of the braking it answers.
+ */
 export function atlasEffectProfile(effect) {
   if (effect === "UNDERWATER") {
-    return {
-      zoomDelta: 0.12, pitchDelta: -3, durationScale: 1.18,
-      roadWidthScale: 0.9, roadOpacity: 0.4, waterOpacity: 0.44, buildingOpacity: 0.64,
-    };
+    return { zoomDelta: 0.12, pitchDelta: -3, durationScale: 1.18, roadOpacity: 0.62, waterOpacity: 1, buildingOpacity: 0.6 };
   }
-  return {
-    zoomDelta: 0, pitchDelta: 0, durationScale: 1,
-    roadWidthScale: 1, roadOpacity: 0.58, waterOpacity: 0.24, buildingOpacity: 0.78,
-  };
+  return { zoomDelta: 0, pitchDelta: 0, durationScale: 1, roadOpacity: 1, waterOpacity: 0.92, buildingOpacity: 1 };
 }
 
 export function speedToAtlasEffectCamera(speedKmh, effect) {
@@ -995,94 +985,40 @@ export function normalizeAtlasMapAppearance(value) {
   return ATLAS_MAP_APPEARANCES.includes(value) ? value : "palette";
 }
 
-const ATLAS_STANDARD_MAP_COLORS = Object.freeze({
-  background: "#f3f1eb",
-  land: "#eeece5",
-  park: "#d2e4c7",
-  forest: "#b9d5b2",
-  grass: "#deead1",
-  sand: "#ede5ce",
-  hospital: "#ead9db",
-  water: "#aacfe0",
-  roadCasing: "#d9d6cb",
-  road: "#ffffff",
-  majorRoad: "#f3d69c",
-  motorway: "#e9be8a",
-  buildingLow: "#dedbd3",
-  buildingMid: "#d2cec5",
-  buildingHigh: "#c3beb5",
-  label: "#303b3d",
-  labelHalo: "#faf9f4",
-});
-
-/** Keeps live trip state in the product palette while optionally making the basemap semantic. */
-export function atlasMapPaint(palette, appearance = "palette") {
-  const colors = paletteToAtlasMapCss(palette);
-  if (normalizeAtlasMapAppearance(appearance) !== "standard") {
-    return {
-      ...colors,
-      landcover: colors.terrain,
-      landuse: colors.terrain,
-      water: colors.secondary,
-      road: colors.secondary,
-      roadCasing: colors.background,
-      label: colors.foreground,
-      labelHalo: colors.background,
-      landcoverOpacity: 0.25,
-      landuseOpacity: 0.38,
-      waterOpacityFloor: 0,
-      roadOpacityBoost: 0,
-      standard: false,
-    };
-  }
+/**
+ * Every colour of the current map. Live trip state keeps the product accent in both cartographies; `scheme`
+ * ("light" / "dark") follows the app, and without it Natural is the day map and Palette the dark one.
+ */
+export function atlasMapPaint(palette, appearance = "palette", scheme) {
+  const standard = normalizeAtlasMapAppearance(appearance) === "standard";
+  const colors = atlasCartography(palette, standard, scheme);
   return {
+    ...paletteToAtlasMapCss(palette),
     ...colors,
-    background: ATLAS_STANDARD_MAP_COLORS.background,
-    terrain: ATLAS_STANDARD_MAP_COLORS.land,
-    landcover: [
-      "match", ["coalesce", ["get", "class"], ""],
-      "wood", ATLAS_STANDARD_MAP_COLORS.forest,
-      "grass", ATLAS_STANDARD_MAP_COLORS.grass,
-      "farmland", ATLAS_STANDARD_MAP_COLORS.grass,
-      "sand", ATLAS_STANDARD_MAP_COLORS.sand,
-      ATLAS_STANDARD_MAP_COLORS.park,
-    ],
-    landuse: [
-      "match", ["coalesce", ["get", "class"], ""],
-      "park", ATLAS_STANDARD_MAP_COLORS.park,
-      "cemetery", ATLAS_STANDARD_MAP_COLORS.park,
-      "hospital", ATLAS_STANDARD_MAP_COLORS.hospital,
-      "school", ATLAS_STANDARD_MAP_COLORS.sand,
-      ATLAS_STANDARD_MAP_COLORS.land,
-    ],
-    water: ATLAS_STANDARD_MAP_COLORS.water,
-    road: [
-      "match", ["coalesce", ["get", "class"], ""],
-      "motorway", ATLAS_STANDARD_MAP_COLORS.motorway,
-      "trunk", ATLAS_STANDARD_MAP_COLORS.motorway,
-      "primary", ATLAS_STANDARD_MAP_COLORS.majorRoad,
-      "secondary", ATLAS_STANDARD_MAP_COLORS.majorRoad,
-      ATLAS_STANDARD_MAP_COLORS.road,
-    ],
-    roadCasing: ATLAS_STANDARD_MAP_COLORS.roadCasing,
-    buildingLow: ATLAS_STANDARD_MAP_COLORS.buildingLow,
-    buildingMid: ATLAS_STANDARD_MAP_COLORS.buildingMid,
-    buildingHigh: ATLAS_STANDARD_MAP_COLORS.buildingHigh,
-    label: ATLAS_STANDARD_MAP_COLORS.label,
-    labelHalo: ATLAS_STANDARD_MAP_COLORS.labelHalo,
-    landcoverOpacity: 0.82,
-    landuseOpacity: 0.72,
-    waterOpacityFloor: 0.68,
-    roadOpacityBoost: 0.28,
-    standard: true,
+    background: colors.ground,
+    landcover: atlasLandcoverColor(colors),
+    landuse: atlasLanduseColor(colors),
+    road: atlasRoadColor(colors),
+    roadCasing: atlasRoadCasingColor(colors),
+    label: colors.label,
+    labelHalo: colors.halo,
+    scheme: atlasMapScheme(standard, scheme),
+    standard,
   };
 }
 
-export function createAtlasStyle(palette, appearance = "palette") {
-  const colors = atlasMapPaint(palette, appearance);
+export function createAtlasStyle(palette, appearance = "palette", scheme) {
+  const colors = atlasMapPaint(palette, appearance, scheme);
+  const route = (id, source, color, stops, opacity) => ({
+    id, type: "line", source, layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": color, "line-width": ["interpolate", ["linear"], ["zoom"], ...stops], "line-opacity": opacity },
+  });
+  const casing = [3, 4, 10, 6, 17, 11], line = [3, 2, 10, 3, 17, 6];
   return {
     version: 8,
     glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+    // Sun from the north-west, soft enough for roofs to stay in the map's own colours.
+    light: { anchor: "viewport", position: [1.2, 215, 35], color: "#ffffff", intensity: colors.dark ? 0.18 : 0.26 },
     sources: {
       openfreemap: {
         type: "vector",
@@ -1093,103 +1029,48 @@ export function createAtlasStyle(palette, appearance = "palette") {
         type: "geojson",
         data: atlasTravelFeature([]),
       },
-      atlasVehicle: {
+      atlasTravelHead: {
         type: "geojson",
-        data: atlasVehicleFeature(null),
+        data: atlasTravelFeature([]),
       },
     },
     layers: [
-      { id: "atlas-background", type: "background", paint: { "background-color": colors.background } },
-      {
-        id: "atlas-landcover", type: "fill", source: "openfreemap", "source-layer": "landcover",
-        paint: { "fill-color": colors.landcover, "fill-opacity": colors.landcoverOpacity },
-      },
-      {
-        id: "atlas-landuse", type: "fill", source: "openfreemap", "source-layer": "landuse",
-        paint: { "fill-color": colors.landuse, "fill-opacity": colors.landuseOpacity },
-      },
-      {
-        id: "atlas-water", type: "fill", source: "openfreemap", "source-layer": "water",
-        paint: { "fill-color": colors.water, "fill-opacity": Math.max(0.24, colors.waterOpacityFloor) },
-      },
-      {
-        id: "atlas-roads-underlay", type: "line", source: "openfreemap", "source-layer": "transportation",
-        paint: { "line-color": colors.roadCasing, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 17, 5.5], "line-opacity": 0.9 },
-      },
-      {
-        id: "atlas-roads", type: "line", source: "openfreemap", "source-layer": "transportation",
-        paint: { "line-color": colors.road, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.25, 17, 2.0], "line-opacity": Math.min(1, 0.58 + colors.roadOpacityBoost) },
-      },
+      ...atlasGroundLayers(colors),
       {
         id: "atlas-road-name-probe", type: "line", source: "openfreemap", "source-layer": "transportation_name", minzoom: 10,
         paint: { "line-color": colors.background, "line-width": 24, "line-opacity": 0 },
       },
       {
-        id: "atlas-travel-underlay", type: "line", source: "atlasTravel",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": colors.background,
-          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 4, 10, 5, 17, 9],
-          "line-opacity": 0.82,
-        },
-      },
-      {
-        id: "atlas-travel-route", type: "line", source: "atlasTravel",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": colors.accent,
-          "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1.6, 10, 2.2, 17, 4],
-          "line-opacity": 0.96,
-        },
-      },
-      {
         id: "sedicivalvole-buildings", type: "fill-extrusion", source: "openfreemap", "source-layer": "building", minzoom: 13.5,
         paint: {
-          "fill-extrusion-color": [
-            "interpolate", ["linear"], ["coalesce", ["get", "render_height"], 5],
-            0, colors.buildingLow, 80, colors.buildingMid ?? colors.accent, 240, colors.buildingHigh ?? colors.foreground,
-          ],
+          "fill-extrusion-color": atlasBuildingColor(colors),
           "fill-extrusion-height": ["coalesce", ["get", "render_height"], 5],
           "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
-          "fill-extrusion-opacity": 0.78,
+          "fill-extrusion-opacity": 1,
         },
       },
-      {
-        id: "atlas-vehicle-ripple", type: "circle", source: "atlasVehicle",
-        paint: {
-          "circle-radius": ["interpolate", ["linear"], ["get", "pulse"], 0, 7, 1, 19],
-          "circle-color": colors.accent,
-          "circle-opacity": ["get", "rippleOpacity"],
-          "circle-blur": 0.18,
-        },
-      },
-      {
-        id: "atlas-vehicle-dot", type: "circle", source: "atlasVehicle",
-        paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 3.5, 10, 4.5, 17, 6],
-          "circle-color": colors.accent,
-          "circle-stroke-color": colors.background,
-          "circle-stroke-width": 1.5,
-          "circle-opacity": 1,
-        },
-      },
-      {
-        id: "atlas-place-labels", type: "symbol", source: "openfreemap", "source-layer": "place", minzoom: 6,
-        layout: {
-          "text-field": ["coalesce", ["get", "name:it"], ["get", "name"]],
-          "text-font": ["Noto Sans Regular"],
-          "text-size": ["interpolate", ["linear"], ["zoom"], 8, 14, 16, 16],
-          "text-letter-spacing": 0.04,
-        },
-        paint: {
-          "text-color": colors.label,
-          "text-halo-color": colors.labelHalo,
-          "text-halo-width": 1.2,
-          "text-opacity": 0.82,
-        },
-      },
+      // The journey: recorded points, then a two-point head that closes the gap to the moving vehicle. Layers of one
+      // source stay together: MapLibre masks every tile again whenever the next layer reads another source.
+      route("atlas-travel-underlay", "atlasTravel", colors.movingRim, casing, 0.9),
+      route("atlas-travel-route", "atlasTravel", colors.moving, line, 1),
+      // Below zoom 14 the head is shorter than half a vehicle at any speed, so it is not drawn at all.
+      { ...route("atlas-travel-head", "atlasTravelHead", colors.moving, line, 1), minzoom: 14 },
+      ...atlasLabelLayers(colors),
     ],
   };
+}
+
+export const ATLAS_LEAD_FRACTION = 0.14;
+/** How far ahead of the vehicle a heading-up view looks, in pixels: a little at rest, a seventh of the map at speed. */
+export function atlasLeadPixels(speedKmh, height, northUp = false) {
+  if (northUp || !Number.isFinite(height)) return 0;
+  const progress = clamp((Number(speedKmh) || 0) / 90, 0, 1);
+  return height * ATLAS_LEAD_FRACTION * (0.35 + 0.65 * progress * (2 - progress));
+}
+
+/** Follows a value with one time constant, the same at any frame rate. */
+export function easeAtlasValue(current, target, deltaMs, timeConstantMs) {
+  return current + (target - current) * (1 - Math.exp(-Math.min(250, Math.max(0, deltaMs)) / timeConstantMs));
 }
 
 /** Frame-rate-independent follow camera, taking the short route across north/the dateline. */

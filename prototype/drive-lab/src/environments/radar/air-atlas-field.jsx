@@ -6,9 +6,9 @@ import {createRadarLens,radarLensOffset} from './radar-lens.js';
 import {createLoadRecovery} from '../../load-recovery.js';
 import {appendHomeObservation,homeTrailFeature} from './radar-home-trail.js';
 import {radarLocationPresentation} from './radar-location.js';
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import '../../vendor-maplibre.css';
-import {atlasMapPixelRatio,validAtlasPosition,paletteToAtlasCss} from '../atlas/atlas-model.js';
+import {atlasMapPaint,atlasMapPixelRatio,validAtlasPosition,paletteToAtlasCss} from '../atlas/atlas-model.js';
 import {normalizeRadarSnapshot,radarPointUrl,radarAircraftUrl,RADAR_LIMIT,RADAR_EXPIRE_MS,RADAR_FRESH_MS} from './radar-model.js';
 import {radarJson,createRadarPoller} from './radar-client.js';
 import {radarPhotoUrl,radarRouteUrl,normalizeRadarPhoto,normalizeRadarRoute,radarShapeCode} from './radar-detail.js';
@@ -20,7 +20,8 @@ import types from '../../../public/third-party/aircraft-types/types.json';
 import shapeCatalogue from '../../../public/third-party/aircraft-shapes/catalogue.json';
 import {appendRadarObservation, sampleRadarTrack, radarTrailCoordinates} from './radar-motion.js';
 import {discoverDistanceMetres} from '../../discover/discover-model.js';
-import {createAirAtlasStyle,radarTelemetryRows} from './radar-presentation.js';
+import {radarSprite,radarSpriteTransforms} from './radar-sprites.js';
+import {createAirAtlasStyle,radarAltitudeShadow,radarSymbolScale,radarTelemetryRows} from './radar-presentation.js';
 
 function RadarIcon({kind}) {
   const paths = {refresh:'M20 7v5h-5 M20 12a8 8 0 1 0-2.4 5.7',map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2V5 M9 3v16 M15 5v16',home:'M12 3v3 M12 18v3 M3 12h3 M18 12h3 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',plus:'M5 12h14 M12 5v14',minus:'M5 12h14'};
@@ -60,11 +61,24 @@ function useAircraftDetail(aircraft){
   return detail;
 }
 
+/** LIGHT or DARK as the app resolved it, read from the element that carries it. */
+function useAppScheme(ref){
+  const [scheme,setScheme]=useState('dark');
+  useLayoutEffect(()=>{
+    const app=ref.current?.closest('[data-appearance]');if(!app)return;
+    const read=()=>setScheme(app.dataset.appearance==='light'?'light':'dark');
+    const observer=new MutationObserver(read);observer.observe(app,{attributeFilter:['data-appearance']});read();
+    return()=>observer.disconnect();
+  },[ref]);
+  return scheme;
+}
+
 export default function AirAtlasField({position,gpsState,theme,reducedMotion,onRenderer,onFrame,onRuntimeError,onRetryLocation}){
   const contextual = useContextualControls();
   const [labels,setLabels]=useState(false),[appearance,setAppearance]=useState('palette');
   const colors=paletteToAtlasCss(theme.palette);
-  const selectionColor=theme.palette.accent.reduce((sum,c,i)=>sum+c*[0.2126,0.7152,0.0722][i],0)>0.6?'#151515':'#fff';
+  const field=useRef(null),scheme=useAppScheme(field);
+  const mapPaint=useMemo(()=>atlasMapPaint(theme.palette,appearance==='natural'?'standard':'palette',scheme),[theme.palette,appearance,scheme]);
   const actionLuminance=theme.palette.accent.reduce((sum,c,i)=>sum+(c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4)*[0.2126,0.7152,0.0722][i],0);
   const followHome=useRef(true),homeMarker=useRef(null),homeHistory=useRef([]),mapRecovery=useRef(null);
   const mapCamera=useRef(null);
@@ -191,7 +205,7 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
       if(disposed)return;library.current=gl;
       const point=latest.current.position;
       // fadeDuration above 0 stops MapLibre 6.7 placing every label on every frame.
-      const instance=new gl.Map({container:host.current,style:createAirAtlasStyle(latest.current.theme.palette,appearance,labels),
+      const instance=new gl.Map({container:host.current,style:createAirAtlasStyle(latest.current.theme.palette,appearance,labels,scheme),
         center:mapCamera.current?.center??[point.longitude,point.latitude],zoom:mapCamera.current?.zoom??9,bearing:mapCamera.current?.bearing??0,pitch:0,maxPitch:0,minZoom:5,maxZoom:14,
         attributionControl:false,canvasContextAttributes:{antialias:false},fadeDuration:100,pixelRatio:atlasMapPixelRatio(window.devicePixelRatio),renderWorldCopies:false});
       mapRef.current=instance;setMap(instance);
@@ -215,7 +229,7 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
       lens.current?.dispose();lens.current=null;
       markers.current.forEach(({marker})=>marker.remove());markers.current.clear();mapRef.current?.remove();mapRef.current=null;setMap(null);};
   },[canStart,mapRetry,onRenderer,onFrame,onRuntimeError]);
-  useEffect(()=>{if(map)map.setStyle(createAirAtlasStyle(theme.palette,appearance,labels));},[map,theme.palette,appearance,labels]);
+  useEffect(()=>{if(map)map.setStyle(createAirAtlasStyle(theme.palette,appearance,labels,scheme));},[map,theme.palette,appearance,labels,scheme]);
   useEffect(()=>{
     if(!map||!library.current)return;
     const visible=new Set(activePlanes.map(p=>p.id));
@@ -223,13 +237,17 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
     for(const plane of activePlanes){
       let entry=markers.current.get(plane.id);
       if(!entry){const button=document.createElement('button');button.type='button';button.className='aircraft-marker';button.dataset.aircraftId=plane.id;
-        const shape=document.createElement('span');const distance=document.createElement('small');distance.className='aircraft-distance';button.append(shape,distance);button.addEventListener('click',event=>{event.stopPropagation();setSelectedId(plane.id);setShowList(false);});
+        const shadow=document.createElement('i');const shape=document.createElement('span');const distance=document.createElement('small');distance.className='aircraft-distance';button.append(shadow,shape,distance);button.addEventListener('click',event=>{event.stopPropagation();setSelectedId(plane.id);setShowList(false);});
         const marker=new library.current.Marker({element:button,anchor:'center',subpixelPositioning:true}).setLngLat([plane.longitude,plane.latitude]).addTo(map);
-        entry={marker,button,shape,distance,history:[]};markers.current.set(plane.id,entry);}
+        entry={marker,button,cast:shadow,shape,distance,history:[]};markers.current.set(plane.id,entry);}
       const code=radarShapeCode(plane,codes);
-      entry.shape.style.maskImage=code?`url('/third-party/aircraft-shapes/normalized/${encodeURIComponent(code)}.svg')`:radarFallbackMask(plane,types);
-      entry.shape.style.webkitMaskImage=entry.shape.style.maskImage;
-      entry.shape.className='';
+      const outline=code?`/third-party/aircraft-shapes/normalized/${encodeURIComponent(code)}.svg`:radarFallbackMask(plane,types).slice(5,-2);
+      const look=`${outline}|${mapPaint.moving}|${mapPaint.movingRim}`;
+      if(entry.look!==look){entry.look=look;
+        // Until its image is ready the aircraft keeps the previous one; a failure is asked again at the next update.
+        radarSprite(outline,mapPaint.moving,mapPaint.movingRim).then(image=>{if(entry.look===look){entry.shape.style.backgroundImage=image.body;entry.cast.style.backgroundImage=image.shadow;}},()=>{if(entry.look===look)entry.look=null;});}
+      const scale=radarSymbolScale(plane),shadow=radarAltitudeShadow(plane);
+      if(entry.scale!==scale||entry.shadow!==shadow){entry.scale=scale;entry.shadow=shadow;entry.lastScreen=null;}
       entry.button.dataset.symbol=code?'exact':radarCategory(plane,types);
       entry.button.title=code?`${plane.typeCode} silhouette`:`${radarCategory(plane,types)} silhouette · exact model shape unavailable`;
       entry.shape.dataset.heading=Number.isFinite(plane.trackDegrees)?'known':'unknown';
@@ -238,7 +256,7 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
       entry.button.classList.toggle('is-stale',clock-plane.observedAtMs>RADAR_FRESH_MS);
       entry.history=appendRadarObservation(entry.history,plane);
     }
-  },[map,planes,selectedId,codes,clock,types,coverage]);
+  },[map,planes,selectedId,codes,clock,types,coverage,mapPaint]);
   useEffect(()=>{
     if(!map)return;
     let frame,lastMini=0,lastTrails=0,lastTrailData='',lastHomeData='',lastHomeOffset=null;
@@ -254,8 +272,9 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
         if(draw){entry.marker.setLngLat([sample.longitude,sample.latitude]);entry.lastScreen=screen;entry.lastDraw=time;entry.lastBearing=map.getBearing();entry.lastHeading=sample.trackDegrees;entry.lastLens=lens.current?.active;
         entry.marker.setOffset(lens.current?.active?radarLensOffset(screen,container.clientWidth,container.clientHeight):[0,0]);
         if(flightViewRef.current&&entry.button.dataset.aircraftId===selectedIdRef.current&&time-lastMini>250){map.easeTo({center:[sample.longitude,sample.latitude],zoom:9,bearing:0,duration:300});lastMini=time;}
-        const heading=sample.trackDegrees;
-        entry.shape.style.transform=Number.isFinite(heading)?`rotate(${heading-map.getBearing()}deg)`:'none';}
+        const turn=radarSpriteTransforms(sample.trackDegrees,map.getBearing(),entry.scale,entry.shadow);
+        if(entry.turn!==turn.body){entry.turn=turn.body;entry.shape.style.transform=turn.body;}
+        if(entry.fall!==turn.shadow){entry.fall=turn.shadow;entry.cast.style.transform=turn.shadow??'';entry.cast.hidden=!turn.shadow;}}
         entry.button.dataset.motion=sample.motion;
         const home=latest.current.position;
         if(selected)entry.distance.textContent=validAtlasPosition(home)?`${!Number.isFinite(home.accuracyM)||home.accuracyM>250?'≈ ':''}${(discoverDistanceMetres(home,sample)/1000).toFixed(1)} km`:'';
@@ -299,7 +318,7 @@ export default function AirAtlasField({position,gpsState,theme,reducedMotion,onR
   const flightAltitude=flightSample?(flightSample.geometricAltitudeFeet??flightSample.altitudeFeet):(selected?.geometricAltitudeFeet??selected?.altitudeFeet);
   const flightDistance=flightSample&&validAtlasPosition(position)?discoverDistanceMetres(position,flightSample):selected?.distanceMetres;
   const age=selected?Math.max(0,Math.round((clock-selected.observedAtMs)/1000)):0;
-  return <section className={`air-atlas-field${selected&&!flightView?' has-detail':''}${flightView?' is-flight-view':''}`} aria-label="Air Atlas radar" onPointerDown={event=>{if(event.target.closest('button,a,details,.air-atlas-credit-line,.air-atlas-detail'))event.stopPropagation();}} style={{"--radar-ring":selectionColor,"--radar-button-ink":actionLuminance>0.179?'#000':'#fff',"--radar-accent":colors.accent,"--radar-secondary":colors.secondary,"--radar-base":colors.background}}>
+  return <section ref={field} className={`air-atlas-field${selected&&!flightView?' has-detail':''}${flightView?' is-flight-view':''}`} aria-label="Air Atlas radar" onPointerDown={event=>{if(event.target.closest('button,a,details,.air-atlas-credit-line,.air-atlas-detail'))event.stopPropagation();}} style={{"--radar-ring":mapPaint.label,"--radar-button-ink":actionLuminance>0.179?'#000':'#fff',"--radar-accent":colors.accent,"--radar-secondary":colors.secondary,"--radar-base":colors.background}}>
     {flightView&&selected?<RadarFlightView gl={library.current} plane={selected} readSample={readFlightSample} palette={theme.palette} reducedMotion={reducedMotion} onClose={()=>setFlightView(false)} onFrame={onFrame}/>:null}
     <div className="radar-map-shell">
       {flightView&&selected?<div className="flight-inset-heading"><strong>{selected.callsign||selected.registration||selected.id}</strong><span>{selected.typeCode||'Aircraft'} · N ↑</span></div>:null}

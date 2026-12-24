@@ -19,12 +19,13 @@ import {
   atlasEffectProfile,
   atlasKeyboardShortcutAvailable,
   atlasManualCameraShouldReturn,
+  atlasLeadPixels,
   atlasMapPaint,
   atlasMapPixelRatio,
   atlasRoadNameFromFeatures,
   atlasTravelFeature,
-  atlasVehicleFeature,
   createAtlasStyle,
+  easeAtlasValue,
   interpolateAtlasPosition,
   paletteToAtlasCss,
   pinchAtlasZoom,
@@ -37,40 +38,37 @@ import {
   SIXTY_FPS_FRAME_INTERVAL_MS,
 } from "../../render-telemetry.js";
 
-function recolourStyle(map, palette, effect = null, mapAppearance = "palette") {
-  const colors = atlasMapPaint(palette, mapAppearance);
-  const profile = atlasEffectProfile(effect);
-  map.setPaintProperty("atlas-background", "background-color", colors.background);
-  map.setPaintProperty("atlas-landcover", "fill-color", colors.landcover);
-  map.setPaintProperty("atlas-landcover", "fill-opacity", colors.landcoverOpacity);
-  map.setPaintProperty("atlas-landuse", "fill-color", colors.landuse);
-  map.setPaintProperty("atlas-landuse", "fill-opacity", colors.landuseOpacity);
-  map.setPaintProperty("atlas-water", "fill-color", colors.water);
-  map.setPaintProperty("atlas-water", "fill-opacity", Math.min(1, colors.waterOpacityFloor + profile.waterOpacity));
-  map.setPaintProperty("atlas-roads-underlay", "line-color", colors.roadCasing);
-  map.setPaintProperty("atlas-roads", "line-color", colors.road);
-  map.setPaintProperty("atlas-roads", "line-opacity", Math.min(1, colors.roadOpacityBoost + profile.roadOpacity));
-  map.setPaintProperty("atlas-roads", "line-width", [
-    "interpolate", ["linear"], ["zoom"],
-    10, 0.25 * profile.roadWidthScale,
-    17, 2 * profile.roadWidthScale,
-  ]);
-  map.setPaintProperty("atlas-travel-underlay", "line-color", colors.background);
-  map.setPaintProperty("atlas-travel-route", "line-color", colors.accent);
-  map.setPaintProperty("atlas-vehicle-ripple", "circle-color", colors.accent);
-  map.setPaintProperty("atlas-vehicle-dot", "circle-color", colors.accent);
-  map.setPaintProperty("atlas-vehicle-dot", "circle-stroke-color", colors.background);
-  map.setPaintProperty("atlas-place-labels", "text-color", colors.label);
-  map.setPaintProperty("atlas-place-labels", "text-halo-color", colors.labelHalo);
-  if (map.getLayer("sedicivalvole-buildings")) {
-    map.setPaintProperty("sedicivalvole-buildings", "fill-extrusion-opacity", profile.buildingOpacity);
-    map.setPaintProperty("sedicivalvole-buildings", "fill-extrusion-color", [
-      "interpolate", ["linear"], ["get", "render_height"],
-      0, colors.buildingLow,
-      80, colors.buildingMid ?? colors.accent,
-      240, colors.buildingHigh ?? colors.foreground,
-    ]);
+const ATLAS_LEAD_TIME_CONSTANT_MS = 700;
+
+/** Repaints the loaded map in place. MapLibre skips equal values, so an effect alone touches three opacities. */
+function recolourStyle(map, palette, effect = null, mapAppearance = "palette", scheme = "dark") {
+  const style = createAtlasStyle(palette, mapAppearance, scheme);
+  for (const layer of style.layers) {
+    for (const [property, value] of Object.entries(layer.paint)) {
+      if (property.endsWith("-color")) map.setPaintProperty(layer.id, property, value);
+    }
   }
+  map.setLight(style.light);
+  const profile = atlasEffectProfile(effect);
+  map.setPaintProperty("atlas-water", "fill-opacity", profile.waterOpacity);
+  map.setPaintProperty("atlas-roads-underlay", "line-opacity", profile.roadOpacity);
+  map.setPaintProperty("atlas-roads", "line-opacity", profile.roadOpacity);
+  map.setPaintProperty("sedicivalvole-buildings", "fill-extrusion-opacity", profile.buildingOpacity);
+}
+
+/** The vehicle: an arrow while a heading is known, a plain dot while it is not. */
+function createVehicleElement() {
+  const element = document.createElement("div");
+  element.className = "atlas-vehicle";
+  element.setAttribute("aria-hidden", "true");
+  element.innerHTML = '<i></i><svg viewBox="-20 -20 40 40"><path d="M0-14.5 10.6 11.2Q11.4 13.6 9 12.6L0 8.6-9 12.6Q-11.4 13.6-10.6 11.2Z"/><circle r="7.5"/></svg>';
+  return element;
+}
+
+/** A centimetre or a twentieth of a degree: less is rounding noise, and must not wake a parked map. */
+function vehicleHasMoved(shown, point) {
+  return !shown || Math.abs(shown.longitude - point.longitude) > 1e-7 || Math.abs(shown.latitude - point.latitude) > 1e-7
+    || Number.isFinite(shown.heading) !== Number.isFinite(point.heading) || Math.abs(shown.heading - point.heading) > 0.05;
 }
 
 export default function AtlasField({
@@ -95,19 +93,19 @@ export default function AtlasField({
   const hostRef = useRef(null);
   const mapRef = useRef(null);
   const manualRef = useRef(null);
-  const valuesRef = useRef({ speed, theme, position, positionSamplesRef, sessionJourneyRef, reducedMotion, effect, mapAppearance });
+  const valuesRef = useRef({ speed, theme, position, positionSamplesRef, sessionJourneyRef, reducedMotion, effect, mapAppearance, appearance });
   const [demoPosition, setDemoPosition] = useState(null);
   const panelCollapsed = true;
   const [mapObject, setMapObject] = useState(null);
   const [framing, setFraming] = useState("follow");
   const framingRef = useRef("follow");
   const [northUp, setNorthUp] = useState(false);
-  const cameraPreferences = useRef({ northUp: false, zoomOffset: 0 });
+  const cameraPreferences = useRef({ northUp: false, zoomOffset: 0, lead: 0 });
   const [displayCamera, setDisplayCamera] = useState(null);
   const [roadName, setRoadName] = useState(null);
   const travelPointsRef = useRef([]);
   valuesRef.current = {
-    speed, theme, position, positionSamplesRef, sessionJourneyRef, reducedMotion, effect, mapAppearance, demoPosition,
+    speed, theme, position, positionSamplesRef, sessionJourneyRef, reducedMotion, effect, mapAppearance, appearance, demoPosition,
   };
 
   const effectivePosition = useMemo(() => {
@@ -147,7 +145,7 @@ export default function AtlasField({
       const camera = speedToAtlasEffectCamera(valuesRef.current.speed, valuesRef.current.effect);
       const map = new maplibregl.Map({
         container: hostRef.current,
-        style: createAtlasStyle(valuesRef.current.theme.palette, valuesRef.current.mapAppearance),
+        style: createAtlasStyle(valuesRef.current.theme.palette, valuesRef.current.mapAppearance, valuesRef.current.appearance),
         center: [effectivePosition.longitude, effectivePosition.latitude],
         zoom: camera.zoom,
         pitch: camera.pitch,
@@ -198,6 +196,7 @@ export default function AtlasField({
             valuesRef.current.theme.palette,
             valuesRef.current.effect,
             valuesRef.current.mapAppearance,
+            valuesRef.current.appearance,
           );
           mapReady = true;
           clearTimeout(loadTimeout);
@@ -349,9 +348,17 @@ export default function AtlasField({
         }
       });
 
+      const vehicleElement = createVehicleElement();
+      const vehicle = new maplibregl.Marker({
+        element: vehicleElement, anchor: "center", rotationAlignment: "map", pitchAlignment: "map", subpixelPositioning: true,
+      }).setLngLat([effectivePosition.longitude, effectivePosition.latitude]).addTo(map);
+      let shownVehicle = null;
+      cameraPreferences.current.lead = 0;
       let lastMoveAt = 0;
       let previousFrameAt = 0;
       let lastMarkerAt = 0;
+      let headIsStale = true;
+      let drawnTravel = null;
       let lastBuildingScale = camera.buildingScale;
       const animate = (now) => {
         if (disposed || failed) return;
@@ -367,14 +374,22 @@ export default function AtlasField({
           const point = interpolatedPosition
             ?? (validAtlasPosition(current.position) ? current.position : current.demoPosition);
           if (!point) return;
-          if (mapReady && now - lastMarkerAt >= ATLAS_MARKER_UPDATE_INTERVAL_MS) {
+          // The vehicle is a page element moved with each camera frame: no tile work, and a parked map stays still.
+          const live = Boolean(interpolatedPosition) || !validAtlasPosition(current.position);
+          if (vehicleElement.dataset.live !== String(live)) vehicleElement.dataset.live = String(live);
+          if (vehicleHasMoved(shownVehicle, point)) {
+            const known = Number.isFinite(point.heading);
+            vehicle.setLngLat([point.longitude, point.latitude]);
+            if (known) vehicle.setRotation(point.heading);
+            vehicleElement.dataset.heading = known ? "known" : "unknown";
+            shownVehicle = { longitude: point.longitude, latitude: point.latitude, heading: point.heading };
+            headIsStale = true;
+          }
+          if (headIsStale && now - lastMarkerAt >= ATLAS_MARKER_UPDATE_INTERVAL_MS) {
             lastMarkerAt = now;
-            const phase = current.reducedMotion ? 0 : (now % 1000) / 1000;
-            map.getSource("atlasVehicle")?.setData(atlasVehicleFeature(
-              point,
-              phase,
-              current.reducedMotion ? 0.24 : (1 - phase) * 0.36,
-            ));
+            headIsStale = false;
+            const last = travelPointsRef.current.at(-1);
+            map.getSource("atlasTravelHead")?.setData(atlasTravelFeature(last ? [last, point] : []));
           }
           const nextCamera = speedToAtlasEffectCamera(
             current.reducedMotion ? Math.min(current.speed, 20) : current.speed, current.effect,
@@ -399,7 +414,7 @@ export default function AtlasField({
                 ? currentRoadName
                 : nextRoadName);
             }
-            if (Math.abs(nextCamera.buildingScale - lastBuildingScale) >= 0.035) {
+            if (map.getZoom() > 13 && Math.abs(nextCamera.buildingScale - lastBuildingScale) >= 0.035) {
               lastBuildingScale = nextCamera.buildingScale;
               map.setPaintProperty("sedicivalvole-buildings", "fill-extrusion-height", [
                 "*", ["coalesce", ["get", "render_height"], 5], nextCamera.buildingScale,
@@ -408,7 +423,13 @@ export default function AtlasField({
             travelPointsRef.current = current.sessionJourneyRef?.current?.travelPoints?.length
               ? current.sessionJourneyRef.current.travelPoints
               : appendAtlasTravelPoint(travelPointsRef.current, point);
-            map.getSource("atlasTravel")?.setData(atlasTravelFeature(travelPointsRef.current));
+            const travel = travelPointsRef.current;
+            const end = travel.at(-1);
+            if (drawnTravel?.length !== travel.length || drawnTravel.end !== end) {
+              drawnTravel = { length: travel.length, end };
+              headIsStale = true;
+              map.getSource("atlasTravel")?.setData(atlasTravelFeature(travel));
+            }
           }
           if (framingRef.current !== "follow") return;
           if (manual.pointers.size > 0
@@ -427,8 +448,14 @@ export default function AtlasField({
               : Number.isFinite(point.heading) ? point.heading : map.getBearing(),
             pitch: nextCamera.pitch, zoom: nextCamera.zoom + cameraPreferences.current.zoomOffset,
           }, dt, current.reducedMotion);
-          if (cameraStep) {
-            map.jumpTo(cameraStep);
+          // Heading up, the vehicle sits lower the faster it goes, so the road ahead gets the room.
+          const preferences = cameraPreferences.current;
+          const targetLead = atlasLeadPixels(current.reducedMotion ? 0 : current.speed, map.getContainer().clientHeight, preferences.northUp);
+          const eased = easeAtlasValue(preferences.lead, targetLead, dt, ATLAS_LEAD_TIME_CONSTANT_MS);
+          const lead = Math.abs(eased - targetLead) < 0.2 ? targetLead : eased;
+          if (cameraStep || lead !== preferences.lead) {
+            preferences.lead = lead;
+            map.jumpTo({ ...cameraStep, padding: { top: lead * 2, right: 0, bottom: 0, left: 0 } });
             // Draw this camera frame now instead of queuing a second RAF owner.
             map.redraw();
           }
@@ -495,13 +522,13 @@ export default function AtlasField({
   useEffect(() => {
     if (!mapRef.current) return;
     try {
-      recolourStyle(mapRef.current, theme.palette, effect, mapAppearance);
+      recolourStyle(mapRef.current, theme.palette, effect, mapAppearance, appearance);
     } catch {
       // The map's load handler applies the latest ref values if the style is
       // still constructing. Continuous travel-pulse repaints must not make a
       // legitimate later palette change wait for MapLibre's `loaded()` flag.
     }
-  }, [effect, mapAppearance, theme]);
+  }, [appearance, effect, mapAppearance, theme]);
 
   useEffect(() => {
     const resize = () => mapRef.current?.resize();
@@ -539,6 +566,7 @@ export default function AtlasField({
       style={{
         "--atlas-accent": paletteToAtlasCss(theme.palette).accent,
         "--atlas-secondary": paletteToAtlasCss(theme.palette).secondary,
+        "--atlas-moving": atlasMapPaint(theme.palette, mapAppearance, appearance).moving,
       }}
     >
       <div className="atlas-map" ref={hostRef} />
@@ -550,6 +578,10 @@ export default function AtlasField({
         const map = mapRef.current; if (!map) return;
         map.stop();
         if (mode === "follow") return;
+        // Give the whole view back to the overview without moving what is on screen.
+        const { clientWidth, clientHeight } = map.getContainer();
+        map.jumpTo({ center: map.unproject([clientWidth / 2, clientHeight / 2]), padding: { top: 0, right: 0, bottom: 0, left: 0 } });
+        cameraPreferences.current.lead = 0;
         if (mode === "trip") {
           const points = sessionJourneyRef?.current?.travelPoints ?? travelPointsRef.current;
           if (points.length > 1) {
