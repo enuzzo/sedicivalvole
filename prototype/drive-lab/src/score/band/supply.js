@@ -62,6 +62,9 @@ export function warmBand(options) {
   if (!warm || warm.failed) warm = createBandSupply(options);
 }
 
+/** The drive began with other music: stop baking and let go of what is ready (27 MB when complete). */
+export function releaseBand() { warm?.dispose(); warm = null; }
+
 /** The supply the intro started, once, or a new one. */
 export function takeBand(options) {
   const supply = warm && !warm.failed ? warm : createBandSupply(options);

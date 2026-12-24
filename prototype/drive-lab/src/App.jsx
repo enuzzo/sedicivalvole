@@ -165,7 +165,7 @@ import {
   speedToAperturePressure,
 } from "./signal-model.js";
 import { perceivedTempoFromSnapshot } from "./low-speed-score.js";
-import { warmFractureBand } from "./score/band/worker.js";
+import { releaseFractureBand, warmFractureBand } from "./score/band/worker.js";
 import {
   isControlLayerFocused,
   shouldReleaseControlFocus,
@@ -1206,7 +1206,10 @@ export function App() {
   useLaunchPreload(phase !== "running", launchEnvironmentId, preloadLaunchVisual);
   // The band computes its own instruments, silently, while the intro is open.
   useEffect(() => {
-    if (phase !== "running" && experienceMode !== "engine" && launchMusicId === "play-road") warmFractureBand();
+    // Only the open intro prepares: once START has taken the band, preparing again would bake it twice.
+    if (phase === "idle" && experienceMode !== "engine" && launchMusicId === "play-road") warmFractureBand();
+    // Whatever START did not take belongs to other music: no worker stays busy for a band nobody hears.
+    if (phase === "running") releaseFractureBand();
   }, [phase, experienceMode, launchMusicId]);
   const sessionUpdate = useSessionMaintenance(() => canAutoReload({ phase, muted, source, motion: engineMotionRef.current.snapshot(performance.now()), modalOpen: modalOpen || Boolean(document.querySelector('[role="dialog"]')) }));
   const releaseEngineRev = useCallback(() => geaps.runtimeRef.current?.releaseRev(), [geaps.runtimeRef]);

@@ -396,3 +396,23 @@ test("the worklet plays the band, takes instruments by message and mutes", async
     globalThis.sampleRate = previous.rate;
   }
 });
+
+test("a drive with other music lets go of the band the intro prepared", async () => {
+  const { releaseBand, takeBand, warmBand } = await import("../src/score/band/supply.js");
+  const workers = [];
+  const options = { createWorker: () => { const worker = { gone: false, terminate() { this.gone = true; } }; workers.push(worker); return worker; } };
+  warmBand(options); releaseBand(); releaseBand();
+  assert.equal(workers[0].gone, true);
+  const supply = takeBand(options);
+  assert.equal(workers.length, 2);
+  releaseBand();
+  assert.equal(workers[1].gone, false, "a band already handed to a player is not touched");
+  supply.dispose();
+});
+
+test("the app bakes the band once per drive: prepared while idle, let go once running", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const app = await readFile(new URL("../src/App.jsx", import.meta.url), "utf8");
+  assert.match(app, /phase === "idle" && experienceMode !== "engine" && launchMusicId === "play-road"\) warmFractureBand\(\)/);
+  assert.match(app, /phase === "running"\) releaseFractureBand\(\)/);
+});

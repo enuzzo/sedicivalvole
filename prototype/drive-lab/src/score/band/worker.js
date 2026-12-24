@@ -2,7 +2,7 @@
 // address that also holds inside the packaged LAB.
 import workerUrl from "./bake.worker.js?audio-worklet";
 import { FIRST_INSTRUMENTS } from "./order.js";
-import { takeBand, warmBand } from "./supply.js";
+import { releaseBand, takeBand, warmBand } from "./supply.js";
 
 const options = {
   first: FIRST_INSTRUMENTS,
@@ -10,4 +10,5 @@ const options = {
 };
 
 export const warmFractureBand = () => warmBand(options);
+export const releaseFractureBand = releaseBand;
 export const takeFractureBand = () => takeBand(options);
