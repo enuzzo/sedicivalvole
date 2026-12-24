@@ -300,7 +300,7 @@ test("the Tesla Music drawer uses whole-surface controls and scrolls instead of 
   assert.doesNotMatch(scoreLibrary, /SCORE_GENRES\.map/);
   assert.match(scoreLibrary, /THE ROAD BECOMES THE ARRANGEMENT/);
   assert.match(scoreLibrary, /Speed builds the layers\. Braking pulls them underwater\. Stillness leaves room to breathe\./);
-  assert.match(scoreLibrary, /Responsive generative/);
+  assert.match(scoreLibrary, /Played live/);
   assert.match(scoreLibrary, /className=\{`score-list-item is-\$\{genre\.source\}`\}/);
   assert.match(scoreLibrary, /className="score-entry-cover" src=\{genre\.coverUrl\}/);
   assert.match(scoreLibrary, /\{genre\.description\}/);

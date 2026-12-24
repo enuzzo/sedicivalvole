@@ -141,7 +141,7 @@ export function DialogSurface({
       data-dismiss-direction={dismissDirection}
       onKeyDown={handleKeyDown}
     >
-      <button className={backdropClass} type="button" tabIndex={-1} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onClose(); }} aria-label="Close" />
+      <button className={backdropClass} type="button" tabIndex={-1} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onClose(event); }} aria-label="Close" />
       <div
         ref={panelRef}
         className={panelClass}

@@ -29,7 +29,7 @@ test("current-state documentation names every implemented catalog entry", () => 
   const tempos = FRACTURE_SONG.gears.map(({ bpm }) => bpm);
   assert.match(currentState, new RegExp(`\\b${tempos[0]}–${tempos.at(-1)} BPM\\b`));
   const readyScores = SCORE_GENRES.filter((score) => score.status === SCORE_STATUS.ready);
-  assert.deepEqual(readyScores.map((score) => score.id), ["junction", "fracture", "nightshift"]);
+  assert.deepEqual(readyScores.map((score) => score.id), ["junction", "fracture", "nightshift", "nightcast"]);
 });
 
 test("active overview documents do not restore superseded audio claims", () => {

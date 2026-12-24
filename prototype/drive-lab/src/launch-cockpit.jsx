@@ -64,7 +64,6 @@ export function LaunchCockpit({ mode, onMode, musicId, onMusic, selection, lucky
         <div className="cockpit-engine-profiles" role="group" aria-label="Engine profile">
           {ENGINES.map(([id, name, detail]) => button(id, name, engineProfileId === id, () => onEngineProfile(id), detail))}
         </div>
-        <div className="cockpit-engine-note"><span>{engineProfileId === 'turbine' ? 'Continuous shaft' : 'Automatic gears'}</span><span>Stationary revs</span><span>Pure engine sound</span></div>
       </div> : <div className="cockpit-music-body">
         <nav className="cockpit-sources ni-switch" aria-label="Music source" data-index={Math.max(0, SOURCES.findIndex(([id]) => id === musicId))} style={{ '--switch-count': SOURCES.length }}><span className="ni-switch-thumb" aria-hidden="true" />{SOURCES.map(([id, name]) => button(id, name, musicId === id, () => onMusic(id)))}</nav>
         <div className="cockpit-choices">
@@ -98,7 +97,6 @@ export function LaunchCockpit({ mode, onMode, musicId, onMusic, selection, lucky
       <div className="cockpit-start-row">
         {muted && (engine || musicId !== 'mute') ? <button className="cockpit-unmute" type="button" onClick={onUnmute}>UNMUTE</button> : null}
         <button className="cockpit-start" type="button" aria-label={startLabel} disabled={!ready} onClick={onStart}>
-          <span className="cockpit-gate" aria-hidden="true"><i /><i /></span>
           <strong>{startLabel}</strong><span>{muted && (engine || musicId !== 'mute') ? 'Audio muted' : pending && !engine && musicId === 'soundtrack' ? 'Music joins when ready' : engine ? `${profile[1]} · ${engineProfileId === 'turbine' ? 'continuous' : 'automatic'}` : `${mixLabel} · ${visualLabel}`}</span>
         </button>
       </div>
@@ -113,7 +111,7 @@ export function LaunchCockpit({ mode, onMode, musicId, onMusic, selection, lucky
         <div className="cockpit-picker-options" role="group" aria-label={mixTab === 'pace' ? 'Soundtrack pace' : 'Soundtrack genre'}>{(mixTab === 'pace' ? SOUNDTRACK_PACE_OPTIONS : SOUNDTRACK_GENRE_OPTIONS).map(item=>button(item.id,item.label,selection.kind === mixTab && selection.id === item.id,()=>choose(()=>onSelection({kind:mixTab,id:item.id}))))}</div>
         <p>{mixTab === 'pace' ? 'Pace chooses recordings with that energy. Tracks play at their original speed.' : 'Pick a genre, or let Random choose one on the start screen.'}</p>
       </> : null}
-      {picker === 'score' ? <div className="cockpit-picker-options is-scores">{readyScoreGenres().map(item=>button(item.id,label(item),scoreId === item.id,()=>choose(()=>onScore(item.id)),item.family))}</div> : null}
+      {picker === 'score' ? <div className="cockpit-picker-options is-scores">{readyScoreGenres().map(item => <button type="button" key={item.id} aria-pressed={scoreId === item.id} onClick={() => choose(() => onScore(item.id))}><img src={item.coverUrl} alt="" width="96" height="96" decoding="async" /><strong>{label(item)}</strong><small>{item.family}</small></button>)}</div> : null}
       {picker === 'visual' ? <div className="cockpit-picker-options is-visuals is-gallery">{FLUX_VISUAL_CHOICES.map(item => <button type="button" key={item.id} aria-pressed={item.kind === 'family' ? isShaderGradientEnvironmentId(environmentId) : environmentId === item.id} onClick={() => item.kind === 'family' ? setPicker('gradient') : choose(() => onVisual(item.id))}><img className="cockpit-gallery-thumb" src={visualThumbnailUrl(item.id)} alt="" width="192" height="149" decoding="async" /><strong>{label(item)}</strong><small>{item.launchDescription}</small></button>)}</div> : null}
       {picker === 'gradient' ? <div className="cockpit-picker-options is-visuals is-gallery">{SHADERGRADIENT_ENVIRONMENTS.map(item => <button type="button" key={item.id} aria-pressed={environmentId === item.id} onClick={() => choose(() => onVisual(item.id))}><img className="cockpit-gallery-thumb" src={visualThumbnailUrl(item.id)} alt="" width="192" height="149" decoding="async" /><strong>{label(item)}</strong></button>)}</div> : null}
       {picker === 'about' ? <div className="cockpit-about"><p>Music, light and engine sound shaped by your drive.</p><p>Audio, display, motion, and GPS are checked locally. Position stays in this session.</p><p>BUILD {build}</p><a href="https://github.com/enuzzo/sedicivalvole" target="_blank" rel="noreferrer">Source · github.com/enuzzo/sedicivalvole</a><button type="button" onClick={()=>choose(onReset)}>RESET SAVED STATE</button></div> : null}

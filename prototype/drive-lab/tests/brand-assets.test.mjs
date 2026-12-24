@@ -76,7 +76,7 @@ test("the music drawer packages one coherent square cover for every playable sco
   const illoboMasterRoot = resolve(DRIVE_LAB_ROOT, "artwork-masters/illobo");
   const illoboMasters = readdirSync(illoboMasterRoot).sort();
   const illoboDerivatives = illoboNames.filter((name) => name.endsWith(".webp"));
-  assert.deepEqual(playRoadNames, ["fracture.png", "junction.png", "nightshift.png"]);
+  assert.deepEqual(playRoadNames, ["fracture.png", "junction.png", "nightcast.png", "nightshift.png"]);
   assert.equal(illoboMasters.length, 29);
   assert.equal(illoboDerivatives.length, 29);
   assert.deepEqual(illoboDerivatives.map((name) => name.replace(/\.webp$/, ".png")), illoboMasters);

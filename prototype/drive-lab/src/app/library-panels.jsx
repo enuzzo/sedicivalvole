@@ -100,7 +100,7 @@ function ScoreLibraryContent({ genreId, onChange }) {
                     <span className="score-entry-title">{displayLabel(genre)} <b>{genre.number}</b></span>
                     <em className={`score-source is-${genre.source}`}>
                       <span aria-hidden="true">{scoreSource(genre.id).mark}</span>
-                      {genre.source === SCORE_SOURCE.generative ? "Responsive generative" : scoreSource(genre.id).label}
+                      {genre.source === SCORE_SOURCE.generative ? "Played live" : scoreSource(genre.id).label}
                     </em>
                   </strong>
                   <span className="score-entry-family">{genre.family}</span>

@@ -25,6 +25,10 @@ const SHOTS = [
   { id: "veduta", pick: "Veduta", speed: 35, turn: 0, settle: 18000 },
   { id: "air-atlas", pick: "Air Atlas", speed: 0, turn: 0, settle: 12000 },
   { id: "discover", pick: "Discover", speed: 0, turn: 0, settle: 12000, panel: true },
+  // Pictures of the "What's new" page: QA_ONLY=news-engine,news-basalt,...
+  { id: "news-engine", engine: "V8 Cross-plane", speed: 62, turn: 0, settle: 9000, news: true },
+  { id: "news-basalt", pick: "Basalt", score: "Fracture", speed: 88, turn: 0, settle: 14000, news: true },
+  { id: "news-veduta", pick: "Veduta", speed: 30, turn: 0, settle: 18000, appearance: "light", news: true },
   { id: "stats", pick: "Stats for Nerds", speed: 45, turn: 5, settle: 8000, panel: true, running: "Aperture" },
 ];
 
@@ -32,13 +36,13 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 const results = [];
 
 for (const shot of SHOTS) {
-  if (only && !only.has(shot.id)) continue;
+  if (only ? !only.has(shot.id) : shot.news) continue;
   const context = await browser.newContext({ viewport: { width: 773, height: 601 }, deviceScaleFactor: 2, colorScheme: "dark" });
   const page = await context.newPage();
   await page.route("**/api/send-diagnostic.php", (route) => route.abort());
-  await page.addInitScript(({ speed, turn }) => {
+  await page.addInitScript(({ speed, turn, appearance }) => {
     if (!sessionStorage.getItem("preview-init")) {
-      localStorage.setItem("sedicivalvole.appearance.v1", "dark");
+      localStorage.setItem("sedicivalvole.appearance.v1", appearance);
       localStorage.setItem("sedicivalvole.preferences.v2", JSON.stringify({ themeId: "red", atlasMapAppearance: "palette" }));
       sessionStorage.setItem("preview-init", "1");
     }
@@ -60,15 +64,17 @@ for (const shot of SHOTS) {
       clearWatch(id) { clearInterval(id); },
       getCurrentPosition(callback) { callback(fix()); },
     } });
-  }, { speed: shot.speed, turn: shot.turn });
+  }, { speed: shot.speed, turn: shot.turn, appearance: shot.appearance ?? "dark" });
   await page.goto(base);
   await page.getByRole("button", { name: /^START/ }).waitFor();
-  await page.locator(".cockpit-sources button", { hasText: "Mute" }).click();
+  if (shot.engine) await page.locator(".cockpit-modes button", { hasText: "Engine" }).click();
+  else await page.locator(".cockpit-sources button", { hasText: shot.score ? "Play the Road" : "Mute" }).click();
   const choose = async (name) => {
     await page.getByRole("button", { name: "Choose visual" }).click();
     await page.locator(".cockpit-picker-options button").filter({ has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) }).click();
   };
-  await choose(shot.panel && shot.running ? shot.running : shot.pick);
+  if (shot.engine) await page.locator(".cockpit-engine-profiles button", { hasText: shot.engine }).click();
+  else await choose(shot.panel && shot.running ? shot.running : shot.pick);
   if (shot.variant) await page.locator(".cockpit-picker-options button").filter({ has: page.locator("strong", { hasText: new RegExp(`^${shot.variant}$`) }) }).click();
   await page.locator(".cockpit-start").click();
   await page.locator(".app.phase-running").waitFor({ timeout: 20000 });

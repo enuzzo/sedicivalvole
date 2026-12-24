@@ -62,7 +62,7 @@ test("a ready entry names a real score and a preparing entry names none", () => 
 
 test("the ready scores name all three live music runtimes", () => {
   const ready = readyScoreGenres();
-  assert.deepEqual(ready.map((genre) => genre.id), ["junction", "fracture", "nightshift"]);
+  assert.deepEqual(ready.map((genre) => genre.id), ["junction", "fracture", "nightshift", "nightcast"]);
   assert.equal(getScoreGenre("junction").score, "junction");
   assert.equal(getScoreGenre("fracture").score, FRACTURE_SONG.id);
   assert.equal(getScoreGenre("nightshift").score, "nightshift");

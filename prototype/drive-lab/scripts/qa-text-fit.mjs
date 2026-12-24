@@ -3,10 +3,12 @@
 // and Engine, in DARK and LIGHT, and fails when any visible top bar, footer,
 // Now Playing or Engine rail text is clipped (ellipsis or hidden overflow).
 //
-//   npm run qa:text-fit    (QA_URL defaults to the dev server on :5183)
+//   [QA_HEIGHT=575] npm run qa:text-fit    (QA_URL defaults to the dev server on :5183)
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const base = process.env.QA_URL || "http://localhost:5183/";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || undefined, args: ["--mute-audio"] });
+// The car shows 601 or 575 pixels of page while driving: check both.
+const HEIGHT = Number(process.env.QA_HEIGHT) || 601;
 const report = [];
 // Generous on purpose: a busy machine must not look like a clipped label.
 const PATIENCE = Number(process.env.QA_PATIENCE_MS) || 180000;
@@ -40,7 +42,7 @@ const probe = async (page, label) => {
 };
 try {
   for (const appearance of ["dark", "light"]) {
-    const context = await browser.newContext({ viewport: { width: 773, height: 601 }, colorScheme: appearance, reducedMotion: "reduce" });
+    const context = await browser.newContext({ viewport: { width: 773, height: HEIGHT }, colorScheme: appearance, reducedMotion: "reduce" });
     const page = await context.newPage();
     page.setDefaultTimeout(PATIENCE);
     await page.route("**/api/send-diagnostic.php", (route) => route.abort());

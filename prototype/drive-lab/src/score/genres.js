@@ -53,7 +53,7 @@ export const SCORE_GENRES = [
     status: SCORE_STATUS.ready,
     score: "junction",
     coverUrl: "/artwork/play-road/junction.png",
-    description: "Jungle recordings assemble into complete eight-bar performances as momentum rises.",
+    description: "Jungle recordings that join into full performances as you gather speed.",
     note: "24 complete performances · one coherent harmonic identity.",
   },
   {
@@ -67,7 +67,7 @@ export const SCORE_GENRES = [
     /** Resolved by the worklet to an authored score module. */
     score: "fracture",
     coverUrl: "/artwork/play-road/fracture.png",
-    description: "A band plays one song, and the road conducts it: pulling away builds, arriving opens the chorus, easing off lets it breathe.",
+    description: "A band plays one song and the road conducts it. Pull away and it builds, ease off and it breathes.",
     note: "Six tempos, 84–130 BPM · one hook, verse to chorus.",
   },
   {
@@ -80,7 +80,7 @@ export const SCORE_GENRES = [
     status: SCORE_STATUS.ready,
     score: "nightshift",
     coverUrl: "/artwork/play-road/nightshift.png",
-    description: "Synth-pop recordings move through six authored states, following the motion of the drive.",
+    description: "Synth-pop recordings that move through six moods with the drive.",
     note: "18 complete performances · native 85–140 BPM drum families.",
   },
   {
@@ -112,11 +112,10 @@ export const SCORE_GENRES = [
     number: "06",
     family: "Downtempo",
     source: SCORE_SOURCE.generative,
-    status: SCORE_STATUS.preparing,
-    // Written and playable (`setScore("nightcast")`). To list it: status ready,
-    // score "nightcast" and a `coverUrl`, once the owner has chosen its cover.
-    score: null,
-    description: "The same band after dark: half-time and heavy at a crawl, a falling hook, and a chorus that opens only on the fast road.",
+    status: SCORE_STATUS.ready,
+    score: "nightcast",
+    coverUrl: "/artwork/play-road/nightcast.png",
+    description: "The same band after dark. Slow and heavy in town, with a chorus that opens on the fast road.",
     note: "Six tempos, 70–118 BPM · one falling hook, verse to chorus.",
   },
   {

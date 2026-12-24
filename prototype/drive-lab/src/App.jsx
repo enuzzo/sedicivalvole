@@ -38,6 +38,9 @@ import { RemoteReceiverPanel } from "./remote/receiver-panel.jsx";
 import { createRemoteSession } from "./remote/session.js";
 import { createGpsCurveTracker } from "./motion/gps-curve.js";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { NewsButton, NewsPage, NewsSplash } from "./news/news.jsx";
+import { NEWS_SEEN_ENTRY, newsOpensAtStart, newsSeen, rememberNews } from "./news/news-model.js";
 import { createAudioEngine } from "./audio-engine.js";
 import {
   appendConnectionHistory,
@@ -683,6 +686,12 @@ export function App() {
   // START opens the Signal Gate: the running field is revealed from the centre seam.
   const [gateReveal, setGateReveal] = useState(false);
   const previousPhaseRef = useRef(phase);
+  // null, "splash" (once per release) or "page" (from the key above the start panel).
+  const [newsView, setNewsView] = useState(() => {
+    try { return newsOpensAtStart({ storage: localStorage, search: window.location.search, automated: navigator.webdriver === true }) ? "splash" : null; } catch { return null; }
+  });
+  const [newsFresh, setNewsFresh] = useState(() => { try { return !newsSeen(localStorage); } catch { return false; } });
+  const openAfterLaunchRef = useRef(null);
   const phoneLayout = usePhoneLayout();
   const phonePortrait = phase === "running" && phoneLayout === "portrait";
   const launchStartedRef = useRef(false);
@@ -2049,6 +2058,8 @@ export function App() {
     window.setTimeout(() => {
       setPhase("running");
       if (launchStats) setStatsOpen(true);
+      if (openAfterLaunchRef.current === "remote") { setMotionOpen(true); void motionSessionRef.current?.start(); }
+      openAfterLaunchRef.current = null;
       if (launchDiscover) {
         setDiscoverOpen(true);
         logDiagnosticEvent("discover.opened", { source: "launch-selector" });
@@ -2308,6 +2319,40 @@ export function App() {
     wakeControls();
   }, [geaps.runtimeRef, logDiagnosticEvent, phase, wakeControls]);
 
+  const runHarnessRef = useRef(runHarness);
+  runHarnessRef.current = runHarness;
+  // A double tap must not fall through: Continue lies over START, and the key over the page's backdrop.
+  const newsTurnedAtRef = useRef(-Infinity);
+  const newsJustTurned = () => performance.now() - newsTurnedAtRef.current < 450;
+  const leaveNews = useCallback((next = null) => {
+    newsTurnedAtRef.current = performance.now();
+    try { rememberNews(localStorage); } catch { /* storage refused */ }
+    setNewsFresh(false);
+    setNewsView(next);
+  }, []);
+  /** "Try it now": set the start panel to what the item shows, then press START in the same gesture. */
+  const tryNews = useCallback((item) => {
+    if (launchStartedRef.current) return;
+    const { mode, musicId = "play-road", scoreId, environmentId, engineProfileId: profileId, after = null } = item.launch;
+    openAfterLaunchRef.current = after;
+    // The launch reads the choices from the render they belong to.
+    flushSync(() => {
+      leaveNews();
+      chooseExperienceMode(mode);
+      setLaunchExperienceId(null);
+      if (mode === "engine") chooseEngineProfile(profileId);
+      else {
+        selectLaunchMusic(musicId);
+        setGenreId(scoreId);
+        setLaunchEnvironmentId(environmentId);
+      }
+      // Asking to hear something is asking for sound.
+      setMuted(QA_MUTED);
+    });
+    logDiagnosticEvent("news.tried", { item: item.id });
+    void runHarnessRef.current({ musicId, selectedEnvironmentId: mode === "engine" ? launchEnvironmentId : environmentId });
+  }, [chooseEngineProfile, chooseExperienceMode, launchEnvironmentId, leaveNews, logDiagnosticEvent, selectLaunchMusic, setMuted]);
+
   const switchMusicMode = useCallback(async (nextMode) => {
     if (!["play-road", "soundtrack"].includes(nextMode)) return;
     transportActionQueueRef.current.invalidate();
@@ -2416,6 +2461,7 @@ export function App() {
       localStorage.removeItem(DIAGNOSTIC_PREFERENCES_KEY);
       localStorage.removeItem("sedicivalvole.remote-pair.v1");
       localStorage.removeItem("sedicivalvole.session-report-recipient.v1");
+      localStorage.removeItem(NEWS_SEEN_ENTRY);
     } catch {
       // Reset remains useful even when storage access is unavailable.
     }
@@ -4190,6 +4236,9 @@ export function App() {
           reducedMotion={reducedMotion}
           onFrame={recordRenderedFrame}
         />
+        {phase === "idle" || phase === "choosing" ? <NewsButton fresh={newsFresh} onOpen={() => leaveNews("page")} /> : null}
+        {(phase === "idle" || phase === "choosing") && newsView === "splash" ? <NewsSplash onTry={tryNews} onMore={() => leaveNews("page")} onClose={() => leaveNews()} /> : null}
+        {(phase === "idle" || phase === "choosing") && newsView === "page" ? <NewsPage onTry={tryNews} onClose={(event) => { if (!(event?.target?.classList?.contains("news-backdrop") && newsJustTurned())) leaveNews(); }} /> : null}
         {phase === "idle" || phase === "choosing" ? <LaunchCockpit
           mode={experienceMode} onMode={chooseExperienceMode}
           musicId={launchMusicId} onMusic={(id) => { setLaunchExperienceId(null); selectLaunchMusic(id); }}
@@ -4211,7 +4260,7 @@ export function App() {
           muted={muted} onUnmute={() => setMuted(false)} Dialog={DialogSurface}
           ready={Boolean(launchMusicId && launchEnvironmentId)}
           pending={launchMusicId === "soundtrack" && !soundtrackLaunchReady(soundtrackSnapshot, launchSoundtrackSelection)}
-          onStart={() => runHarness({ musicId: launchMusicId, selectedEnvironmentId: launchEnvironmentId, experienceId: launchExperienceId })}
+          onStart={() => newsJustTurned() ? undefined : runHarness({ musicId: launchMusicId, selectedEnvironmentId: launchEnvironmentId, experienceId: launchExperienceId })}
         /> : <p className="cockpit-starting" role="status"><span className="cockpit-starting-gate" aria-hidden="true" />Starting {experienceMode === "engine" ? "Engine" : FLUX_VISUAL_CHOICES.find(entry => entry.id === launchEnvironmentId)?.displayLabel || environment.displayLabel}…</p>}
       </section>
       ) : null}
