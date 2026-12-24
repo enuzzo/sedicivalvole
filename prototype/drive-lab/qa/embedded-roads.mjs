@@ -139,7 +139,7 @@ try {
     console.log(errors.join(' ') || 'strip done'); await context.close();
   } else if (mode === 'film') {
     const { context, page, errors } = await open({ theme: option('themes', 'red'), render });
-    const encoder = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '30', '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${VIEW.width - VIEW.width % 2 + 0}:${VIEW.height - VIEW.height % 2}:flags=area`, '-c:v', 'libx264', '-crf', '17', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
+    const encoder = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '30', '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${VIEW.width - VIEW.width % 2 + 0}:${VIEW.height - VIEW.height % 2}:flags=area:out_range=tv,format=yuv420p`, '-c:v', 'libx264', '-crf', '17', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
     const closed = new Promise((resolve) => encoder.on('close', resolve));
     for (let i = 0; i < Number(option('seconds', 10)) * 30; i += 1) { await run(page, i / 30, 2); encoder.stdin.write(await page.screenshot({ type: 'jpeg', quality: 95 })); }
     encoder.stdin.end(); console.log(out, 'ffmpeg', await closed, errors.join(' ') || ''); await context.close();
