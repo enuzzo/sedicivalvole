@@ -41,12 +41,26 @@ Same method and limits as [PRTCL](VISUAL-PRTCL-2026-12-24.md). **These are not T
 The planes cost about the same with 2.3 times the canvas pixels. A GPU with few texture units should gain more from
 losing the halftone pass, but that is reasoning, not a measurement. Under 6x CPU throttle all three hold 60 frames/s.
 
+Clearing the dots came later. All versions were timed again in six interleaved rounds, on a Mac busy with other work, so
+compare within this table only. GPU ms/frame, medians:
+
+| | Before | After, with dots | After, cleared | Option |
+| --- | --- | --- | --- | --- |
+| Chromatic Silk, 130 km/h | 2.26 | 2.45 | 2.14 | 1.32 |
+| Chromatic Silk, braking | 2.27 | 2.50 | 1.87 | 0.79 |
+| Acid Orchard, 130 km/h | 0.18 | | 0.20 | 0.24 |
+| Acid Orchard, braking | 0.18 | | 0.19 | 0.26 |
+
+Clearing cannot be faster than not clearing: the gap between those two columns is the noise, and the cost is below it.
+
 ## Left for the owner
 
-Two changes looked better but alter registered geometry or motion, so they are not in the code:
+Two options alter registered geometry or motion, so they are only on the branch `visual-gradient-options`:
 
-- Silk breaks into spikes and stripes at speed and under braking. Levelling the added strength at 1.1 keeps it a fold.
-- Orchard's mesh is one segment wide and hatches faintly. 1,024 rows instead of 192 remove it; more grain hides most of it.
+- Silk breaks into spikes and stripes at speed and under braking. Levelling the added strength at 1.1 keeps it a fold,
+  and measures clearly cheaper.
+- Orchard's mesh is one segment wide and hatches faintly. 1,024 rows instead of 192 remove it, for about 0.05 ms more;
+  that is above the original cost. Without it, more grain hides most of the hatching.
 
 ## Not proven
 
