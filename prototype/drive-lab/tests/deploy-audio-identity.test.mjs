@@ -1051,3 +1051,45 @@ assert module.parse_arguments(['--repair-nightshift']).repair_nightshift
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
   });
 });
+
+test("an older build can be published over a newer one: the files it does not know are admitted by identity", () => {
+  const program = String.raw`
+import importlib.util, sys, tempfile
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("sedicivalvole_deploy", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+public = Path(sys.argv[2])
+news = sorted(path.relative_to(public / 'artwork').as_posix() for path in (public / 'artwork/news').iterdir())
+assert news and all(name in module.ADDED_ARTWORK_HASHES for name in news), 'artwork/news file without its line in ADDED_ARTWORK_HASHES'
+class ReadOnlyFTP:
+    def __init__(self, files): self.files, self.path = files, Path()
+    def nlst(self):
+        prefix = '' if str(self.path) == '.' else self.path.as_posix() + '/'
+        return sorted({name[len(prefix):].split('/')[0] for name in self.files if name.startswith(prefix)})
+    def cwd(self, name): self.path = self.path.parent if name == '..' else self.path / name
+    def retrbinary(self, command, callback): callback(self.files[(self.path / command.removeprefix('RETR ')).as_posix()])
+with tempfile.TemporaryDirectory() as temporary:
+    old = Path(temporary)
+    for tree, kept in (('artwork', 'play-road/fracture.png'), ('engine-audio', None)):
+        kept = kept or sorted(path.name for path in (public / tree).iterdir())[0]
+        (old / tree / kept).parent.mkdir(parents=True, exist_ok=True)
+        (old / tree / kept).write_bytes((public / tree / kept).read_bytes())
+        added = [kept] + ([*news, 'play-road/nightcast.png'] if tree == 'artwork' else [path.name for path in (public / tree).iterdir() if len(path.stem) == 16])
+        files = {name: (public / tree / name).read_bytes() for name in added}
+        module.BUILD = old
+        module.verify_remote_static_tree(ReadOnlyFTP(files), old / tree, tree_name=tree)
+        assert not any((tree, name) in module.RETIRED_STATIC_HASHES for name in added), 'a published file must not be listed for deletion'
+        for name in added[1:]:
+            try: module.verify_remote_static_tree(ReadOnlyFTP({**files, name: b'altered'}), old / tree, tree_name=tree)
+            except ValueError: pass
+            else: raise AssertionError('altered file admitted: ' + name)
+        for stranger in ('news/unknown.webp', 'unknown.wav', '0123456789abcdef.php'):
+            try: module.verify_remote_static_tree(ReadOnlyFTP({**files, stranger: b'unknown'}), old / tree, tree_name=tree)
+            except ValueError: pass
+            else: raise AssertionError('unknown file admitted: ' + stranger)
+`;
+  execFileSync("python3", ["-c", program, deployScript.pathname, new URL("../public", import.meta.url).pathname], {
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+  });
+});

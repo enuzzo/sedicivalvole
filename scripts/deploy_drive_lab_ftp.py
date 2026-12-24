@@ -220,6 +220,24 @@ RETIRED_STATIC_HASHES = {
     ("report-support", "report-mark-pistons (Netmilk Studio's conflicted copy 2026-10-29).png"): "0a1f65814650eedc37f08edf60cbba79881ae3bebe951cab072965c80d673093",
     ("report-support", "report-mark-pistons-transparent (Netmilk Studio's conflicted copy 2026-10-29).png"): "eb75820d588ceaba995e346d888ac6fd0b03a84767d271b98e3df25a8c1a7b3e",
 }
+# Files a newer release adds beside the old ones. An older build finds them on the
+# server when it is published again as a rollback: admitted there by exact hash,
+# never deleted. Every new file under artwork/news needs its line here.
+ADDED_ARTWORK_HASHES = {
+    "news/aperture.webp": "34e988fbfa181dac7d8ee65f75efa36191c4d0fab8d72c9e52ad4dee4b169790",
+    "news/atlas.webp": "101fc1750bb13069ba2d42caeb286481b6827cea83112d60bd39dfb4e1ac0b27",
+    "news/basalt.webp": "96d11ca78be74bdab149b0c42c4b861fd4593b02ad4341ab27cb30c2b0848d28",
+    "news/brake.webp": "8957d71425184ffc650173b95ea9d7ae8ee1151e4bfc075ffe85230b5fc4d34f",
+    "news/controls.webp": "d058df57672cb7feb39bb5db7d1ae25bf61c8def429e6ad214be2e95630df8ac",
+    "news/engine.webp": "28c2fca044abb0339f3d738286b7460ff5d7e3d4569982dbf5d4c5e798792a92",
+    "news/fracture.webp": "499bb772bbf7982899c605b39b5c29c4090b810d20fea5194736a41a60822336",
+    "news/nightcast.webp": "b6823dd48af9045a6278617c4b792d36a96729079f9b5331a7555f0d23dc3030",
+    "news/remote.webp": "f2f03f0ecd4a0ad6b19a57ebe4c41ef4e4ec939cb4397b578a3eeb781dc7663e",
+    "news/rev.webp": "87b2ff0af556f1980aa1f8ee3e31c47c5b1c13dbe60658c6d615c69f61d05f65",
+    "news/veduta.webp": "a3090a5e47d0ca29792d21e71062179fe78e5d9e0df0ac9743c8c6c44170bef7",
+    "news/vertigo.webp": "ee8dfae25e8e3807b2440f927ced5d68e7cfce2abad673be0e4ef3bc920ea836",
+    "play-road/nightcast.png": "b2308257a37301d5772c6408576f7466450a60d25e5b91d48c5e378cf1ad1570",
+}
 RETIRED_LAB_HASHES = {
     # Dropbox conflicted copy of the LAB page from the October 29 build; the owner
     # authorized its exact-hash removal (November 6).
@@ -441,6 +459,24 @@ def is_recognized_project_owned_brand_entry(
     return expected_hashes is not None and sha256_bytes(payload) in expected_hashes
 
 
+def is_content_addressed_engine_audio(ftp: ftplib.FTP, name: str) -> bool:
+    """An engine sound of another release: its name is the start of its own hash."""
+    match = re.fullmatch(r"([0-9a-f]{16})\.(wav|svf)", name)
+    return match is not None and sha256_bytes(remote_bytes(ftp, name)).startswith(match.group(1))
+
+
+def is_recognized_added_artwork(ftp: ftplib.FTP, relative_path: Path) -> bool:
+    """Admit artwork that a newer release added: one exact file, or the news folder of such files."""
+    if relative_path.as_posix() != "news":
+        expected_hash = ADDED_ARTWORK_HASHES.get(relative_path.as_posix())
+        return expected_hash is not None and sha256_bytes(remote_bytes(ftp, relative_path.name)) == expected_hash
+    ftp.cwd(relative_path.name)
+    try:
+        return all(is_recognized_added_artwork(ftp, relative_path / name) for name in safe_names(ftp))
+    finally:
+        ftp.cwd("..")
+
+
 def verify_remote_static_tree(
     ftp: ftplib.FTP,
     local_root: Path,
@@ -466,6 +502,18 @@ def verify_remote_static_tree(
             retired.add(name)
         unexpected_names -= retired
         unexpected_names = admit_dropbox_copies(unexpected_names, expected_names, (tree_name, *relative_root.parts))
+        if tree_name == "artwork":
+            unexpected_names -= {
+                name for name in unexpected_names
+                if is_recognized_added_artwork(ftp, relative_root / name)
+            }
+            if relative_root == Path() and "news" in unexpected_names:
+                raise ValueError("unexpected artwork entry in news")
+        elif tree_name == "engine-audio":
+            unexpected_names -= {
+                name for name in unexpected_names
+                if is_content_addressed_engine_audio(ftp, name)
+            }
         recognized_overlap = (
             tree_name == "fonts"
             and all(
