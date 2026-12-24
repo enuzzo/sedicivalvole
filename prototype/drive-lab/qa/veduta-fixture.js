@@ -14,6 +14,10 @@ const PLACES = {
   lakefront: [45.9893, 8.9462, 28],
   camogli: [44.3478, 9.1556, 150],
   riva: [46.0012, 8.9508, 100],
+  // On the water itself: a ferry, a bridge or a position a few hundred metres off.
+  lake: [45.9870, 8.9640, 200],
+  lakenorth: [45.9950, 8.9720, 20],
+  bridge: [45.9240, 8.9640, 160],
 };
 // Optional ?at=<ISO time> paints another hour: only the wall clock moves, timers and performance.now stay real.
 if (params.get('at')) { const shift = Date.parse(params.get('at')) - Date.now(), now = Date.now.bind(Date); Date.now = () => now() + shift; }

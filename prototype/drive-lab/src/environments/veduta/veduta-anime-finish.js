@@ -2,7 +2,7 @@
  * The Anime terminal pass. Two marks in framebuffer alpha guide it: 0 is open sky (MapLibre's sky is transparent for
  * this medium) and 0.4-1 is the light the ground receives. Sky, water and reflections are drawn here from the camera
  * ray, so they follow the real bearing and cost nothing outside their own pixels. Texture reads per pixel: 1-5 for
- * sky, 13 for land (21 at night), up to 24 for water near a shore.
+ * sky, 13 for land (21 at night), up to 25 for water near a shore.
  */
 export const VEDUTA_ANIME_FINISH_FRAGMENT = `#version 300 es
 precision highp float;
@@ -60,7 +60,9 @@ vec3 lake(vec3 d,float fog,vec2 texel){
   float level=log2(max(range,70.)/70.),octave=floor(level),size=2.7*exp2(octave),blend=smoothstep(.2,.8,fract(level));
   vec2 drift=vec2(clock*.35,-clock*.22);
   float ripple=mix(noise(p/size+drift),noise(p/(size*2.)+drift),blend);
-  float broad=noise(p/(size*7.)-drift*.15);
+  // The broad patches hand over in the last fifth of each octave: without it their size doubled along a visible seam.
+  float broad=noise(p/(size*7.)-drift*.15),next=smoothstep(.8,1.,fract(level));
+  if(next>0.)broad=mix(broad,noise(p/(size*14.)-drift*.15),next);
   vec3 body=mix(waterDeep,waterLight,smoothstep(.42,.58,broad)*.42+smoothstep(.52,.60,ripple)*.16);
   float graze=pow(1.-min(1.,-d.z/length(d)),5.);
   vec3 up=normalize(vec3(d.xy,-d.z*(1.+(ripple-.5)*.9)+(ripple-.5)*.02));

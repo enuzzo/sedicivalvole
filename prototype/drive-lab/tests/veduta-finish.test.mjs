@@ -115,3 +115,18 @@ test('Anime paints through its own program with one cloud upload, and falls back
   assert.deepEqual(errors, []); assert.equal(f.params.get(gl.TEXTURE_BINDING_2D), null); assert.equal(f.params.get(gl.ACTIVE_TEXTURE), gl.TEXTURE0);
   layer.onRemove(map, gl); assert.equal(count('deleteTexture'), 3); assert.equal(count('deleteProgram'), 2);
 });
+
+test('the lake has no seam where its ripples change size', async () => {
+  const { VEDUTA_ANIME_FINISH_FRAGMENT: source } = await import('../src/environments/veduta/veduta-anime-finish.js');
+  // Runs the shader's own lines along one ray: every octave must hand over without a jump.
+  const lines = source.slice(source.indexOf('float level='), source.indexOf('vec3 body=mix(waterDeep')).replace(/\b(float|vec2) /g, 'let ').replace('vec2(clock*.35,-clock*.22)', 'clock*.35');
+  const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const cell = value => { const x = Math.sin(value * 127.1) * 43758.5453; return x - Math.floor(x); };
+  const noise = value => { const a = Math.floor(value), f = value - a; return cell(a) + (cell(a + 1) - cell(a)) * f * f * (3 - 2 * f); };
+  const at = new Function('range', 'p', 'clock', 'log2', 'max', 'floor', 'exp2', 'fract', 'smoothstep', 'mix', 'noise', `${lines}; return [ripple, broad];`);
+  const sample = (range, p) => at(range, p, 12, Math.log2, Math.max, Math.floor, value => 2 ** value, value => value - Math.floor(value), smoothstep, (a, b, t) => a + (b - a) * t, noise);
+  for (const boundary of [140, 280, 560, 1120, 2240]) for (let p = 3; p < 4000; p += 97) {
+    const near = sample(boundary - 1e-4, p), far = sample(boundary + 1e-4, p);
+    near.forEach((value, i) => assert.ok(Math.abs(value - far[i]) < 1e-3, `${['ripple', 'broad'][i]} jumps from ${value} to ${far[i]} at ${boundary} m`));
+  }
+});
