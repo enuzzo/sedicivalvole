@@ -210,8 +210,9 @@ export function shaderGradientResponse(settings, {
 // The pinned ShaderGradientCanvas keys its R3F <Canvas> by `pixelDensity + fov`,
 // so any density change destroys and recreates the WebGL context. A braking
 // fill-cost saving therefore cost a full remount on every UNDERWATER crossing.
+// The canvas carries only the finishing pass, so it can own the panel's pixels.
 export function shaderGradientPixelDensity() {
-  return 1;
+  return Math.min(1.6, Math.max(1, globalThis.devicePixelRatio || 1));
 }
 
 /** Keep Pearl's exact colors below the cosmic shader's clipped lighting range. */

@@ -119,6 +119,18 @@ try {
         const canvas = gl.canvas;
         return { samples, draws: window.qaDraws.draws / frames, vertices: Math.round(window.qaDraws.vertices / frames), canvas: `${canvas.width}x${canvas.height}` };
       }, { at, options, batch: Number(option('batch', 20)) });
+      // Whole frames back to back until the last pixel exists: a cross-check on the timer, CPU work included.
+      // Timed here, because the page's own clock is the scripted one.
+      const walls = [];
+      for (let round = 0; round < 6; round++) {
+        const from = performance.now();
+        await page.evaluate(({ at, options }) => {
+          for (let i = 0; i < 200; i++) { window.qaField.drive('hold', at + i / 60, options); window.qaStep(1000 / 60); }
+          const { gl } = window.qaDraws; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        }, { at, options });
+        walls.push((performance.now() - from) / 200);
+      }
+      row.frameMs = Number(Math.min(...walls).toFixed(3));
       const { samples, ...rest } = row, result = { tag, kind, state: name, gpuMedian: Number(quantile(samples, 0.5).toFixed(3)), gpuP10: Number(quantile(samples, 0.1).toFixed(3)), ...rest };
       rows.push(result); console.log(JSON.stringify(result)); await context.close();
     }

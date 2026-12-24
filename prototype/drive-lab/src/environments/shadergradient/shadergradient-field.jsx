@@ -1,5 +1,6 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ShaderGradient, ShaderGradientCanvas } from "@shadergradient/react";
+import { BufferAttribute, PlaneGeometry } from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   getShaderGradientStudy,
@@ -9,8 +10,42 @@ import {
   shaderGradientBrightness,
   shaderGradientFieldOfView,
 } from "./studies.js";
+import {
+  advanceGradientMotion,
+  gradientExposure,
+  gradientFold,
+  gradientShaderColors,
+  gradientStops,
+  sharedIcosahedron,
+} from "./gradient-stage.js";
+import { GradientFinish } from "./gradient-finish.jsx";
 import { audioMacroAmount } from "../../response-mapping.js";
 import { CONTEXT_RESTORE_GRACE_MS, watchContextLoss } from "../../context-loss.js";
+
+const ORCHARD_ROWS = 1024;
+
+/**
+ * Orchard is a ruled surface: one segment across, 192 along. The two triangles of
+ * each long strip disagree about the twist, which shows as fine hatching without
+ * the old coarse grain. More rows along the same rule lines close the gap.
+ */
+function refineRows(geometry) {
+  const { width, height } = geometry.parameters;
+  const fine = new PlaneGeometry(width, height, 1, ORCHARD_ROWS);
+  for (const name of ["position", "normal", "uv"]) geometry.setAttribute(name, fine.attributes[name]);
+  geometry.setIndex(fine.index);
+}
+
+/** Share the corners of Silk's sphere: the same triangles for a sixth of the vertex work. */
+function shareCorners(geometry) {
+  const { position, normal, uv } = geometry.attributes;
+  const shared = sharedIcosahedron(position.array, normal.array, uv.array);
+  if (!shared) return;
+  geometry.setAttribute("position", new BufferAttribute(shared.position, 3));
+  geometry.setAttribute("normal", new BufferAttribute(shared.normal, 3));
+  geometry.setAttribute("uv", new BufferAttribute(shared.uv, 2));
+  geometry.setIndex(new BufferAttribute(shared.index, 1));
+}
 
 /**
  * Drives the upstream field between React renders.
@@ -21,28 +56,42 @@ import { CONTEXT_RESTORE_GRACE_MS, watchContextLoss } from "../../context-loss.j
  * material for every prop change, so each speed or level sample left one behind. The component now mounts with fixed props; this writes its own uniforms
  * once per frame and integrates the phase, which can therefore only flow.
  */
-function LiveGradientField({ study, readResponse, brightnessOf, onContextGone }) {
+function LiveGradientField({ study, stops, readResponse, brightnessOf, onContextGone }) {
   const canvas = useThree((state) => state.gl.domElement);
   useEffect(() => watchContextLoss(canvas, onContextGone, { graceMs: CONTEXT_RESTORE_GRACE_MS }), [canvas, onContextGone]);
   const scene = useThree((state) => state.scene);
+  const gl = useThree((state) => state.gl);
+  const camera = useThree((state) => state.camera);
   const phaseRef = useRef(0);
   const easedRef = useRef(null);
   useFrame((_, deltaSeconds) => {
     const seconds = Math.min(0.1, Math.max(0, deltaSeconds));
     const target = readResponse();
-    const eased = easedRef.current ?? { ...target };
-    easedRef.current = eased;
-    const blend = 1 - Math.exp(-seconds / 0.16);
-    for (const key of ["uSpeed", "uStrength", "uDensity", "uFrequency", "brightness", "rotationZ"]) {
-      eased[key] += (target[key] - eased[key]) * blend;
-    }
+    const eased = easedRef.current = advanceGradientMotion(easedRef.current, target, seconds);
     phaseRef.current += eased.uSpeed * seconds;
     const mesh = scene.getObjectByName("shadergradient-mesh");
     const uniforms = mesh?.material?.userData;
     if (!uniforms?.uTime) return;
+    if (!mesh.geometry.userData.prepared) {
+      // In place and before the first draw, so the renderer still owns and frees one geometry.
+      mesh.geometry.userData.prepared = true;
+      if (study.type === "sphere") shareCorners(mesh.geometry);
+      if (study.type === "plane") refineRows(mesh.geometry);
+    }
+    const fold = gradientFold(study, eased);
     uniforms.uTime.value = study.uSpeed > 0 ? phaseRef.current / study.uSpeed : 0;
-    uniforms.uNoiseStrength.value = eased.uStrength;
-    uniforms.uNoiseDensity.value = eased.uDensity;
+    uniforms.uNoiseStrength.value = fold.strength;
+    uniforms.uNoiseDensity.value = fold.density;
+    // The colours live in the compiled program only. A new palette brings a new material: build it
+    // now, so its first frame does not show the unscaled colours.
+    if (!gl.properties.get(mesh.material).uniforms) gl.compile(scene, camera);
+    const compiled = gl.properties.get(mesh.material).uniforms;
+    if (compiled?.uC1r) {
+      const exposure = gradientExposure(study, brightnessOf(study.brightness));
+      gradientShaderColors(study, stops, fold.strength, exposure).forEach((color, stop) => {
+        ["r", "g", "b"].forEach((channel, index) => { compiled[`uC${stop + 1}${channel}`].value = color[index]; });
+      });
+    }
     uniforms.uFrequency.value = eased.uFrequency;
     mesh.rotation.z = eased.rotationZ * Math.PI / 180;
     for (const child of scene.children) {
@@ -52,7 +101,7 @@ function LiveGradientField({ study, readResponse, brightnessOf, onContextGone })
   return null;
 }
 
-function drawFallback(context, width, height, colors, response, speedKmh, elapsedSeconds) {
+function drawFallback(context, width, height, stops, response, speedKmh, elapsedSeconds) {
   const road = Math.min(1, Math.max(0, speedKmh / 130));
   const travel = elapsedSeconds * (0.035 + road * 0.24);
   const brake = response.underwater;
@@ -60,17 +109,19 @@ function drawFallback(context, width, height, colors, response, speedKmh, elapse
   const y = height * (0.46 + Math.cos(travel * 0.72) * (0.12 + brake * 0.18));
   const radius = Math.max(width, height) * (0.68 + road * 0.18 - brake * 0.24);
   const field = context.createRadialGradient(x, y, 0, width * 0.5, height * 0.5, radius);
-  field.addColorStop(0, colors.color1);
-  field.addColorStop(0.48, colors.color2);
-  field.addColorStop(1, colors.color3);
+  const { hollow, crest } = stops;
+  const css = (color) => `rgb(${color.map((value) => Math.round(value * 255)).join(" ")})`;
+  field.addColorStop(0, css(crest));
+  field.addColorStop(0.5, css(crest.map((value, index) => (value + hollow[index]) * 0.35)));
+  field.addColorStop(1, css(hollow));
   context.fillStyle = field;
   context.fillRect(0, 0, width, height);
 }
 
-function ShaderGradientFallback({ study, colors, response, speed, reducedMotion, onRenderer, onRuntimeError }) {
+function ShaderGradientFallback({ study, stops, response, speed, reducedMotion, onRenderer, onRuntimeError }) {
   const canvasRef = useRef(null);
-  const valuesRef = useRef({ colors, response, speed, reducedMotion });
-  valuesRef.current = { colors, response, speed, reducedMotion };
+  const valuesRef = useRef({ stops, response, speed, reducedMotion });
+  valuesRef.current = { stops, response, speed, reducedMotion };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -98,7 +149,7 @@ function ShaderGradientFallback({ study, colors, response, speed, reducedMotion,
         context,
         width,
         height,
-        valuesRef.current.colors,
+        valuesRef.current.stops,
         valuesRef.current.response,
         valuesRef.current.speed,
         elapsedSeconds,
@@ -167,6 +218,7 @@ export default function ShaderGradientField({
     underwaterAmount,
     reducedMotion,
   }), [effect, reducedMotion, responseMode, responsiveAudioLevel, speed, study, underwaterAmount]);
+  const stops = useMemo(() => gradientStops(study.id, colors), [colors, study.id]);
   const pixelDensity = shaderGradientPixelDensity(effective.underwater, reducedMotion);
   const liveRef = useRef(null);
   liveRef.current = { speed, responsiveAudioLevel, responseMode, effect, underwaterAmount, reducedMotion, getLiveSignal };
@@ -232,8 +284,7 @@ export default function ShaderGradientField({
         type={study.type}
         shader={study.shader}
         animate="off"
-        grain={study.grain}
-        grainBlending={study.grainBlending}
+        grain="off"
         wireframe={study.wireframe}
         color1={colors.color1}
         color2={colors.color2}
@@ -273,7 +324,7 @@ export default function ShaderGradientField({
   const fallback = (
     <ShaderGradientFallback
       study={study}
-      colors={colors}
+      stops={stops}
       response={effective}
       speed={speed}
       reducedMotion={reducedMotion}
@@ -300,7 +351,8 @@ export default function ShaderGradientField({
           powerPreference="high-performance"
         >
           {field}
-          <LiveGradientField study={study} readResponse={readResponse} brightnessOf={brightnessOf} onContextGone={onContextGone} />
+          <GradientFinish stops={stops} grade={study.type === "sphere" ? 0.6 : 0} />
+          <LiveGradientField study={study} stops={stops} readResponse={readResponse} brightnessOf={brightnessOf} onContextGone={onContextGone} />
         </ShaderGradientCanvas>
       </ShaderGradientBoundary>
     </div>

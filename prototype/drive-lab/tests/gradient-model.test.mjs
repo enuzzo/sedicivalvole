@@ -10,7 +10,16 @@ import {
   shaderGradientFieldOfView,
   SHADERGRADIENT_STUDY_IDS,
 } from "../src/environments/shadergradient/studies.js";
-import { getFluxTheme } from "../src/flux-themes.js";
+import {
+  advanceGradientMotion,
+  gradientExposure,
+  gradientFold,
+  gradientShaderColors,
+  gradientStops,
+  sharedIcosahedron,
+} from "../src/environments/shadergradient/gradient-stage.js";
+import { IcosahedronGeometry } from "three";
+import { FLUX_THEMES, getFluxTheme } from "../src/flux-themes.js";
 import { createAudioMacroSnapshot } from "../src/response-mapping.js";
 import {
   FLUX_VISUAL_CHOICES,
@@ -21,6 +30,7 @@ import { readAppSurface } from "./app-surface.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const fieldSource = await read("../src/environments/shadergradient/shadergradient-field.jsx");
+const finishSource = await read("../src/environments/shadergradient/gradient-finish.jsx");
 const appSource = readAppSurface();
 const packageSource = JSON.parse(await read("../package.json"));
 
@@ -171,4 +181,92 @@ test("Orchard framing bounds the long frustum edge across rotation and viewport 
   assert.equal(shaderGradientFieldOfView(getShaderGradientStudy('chromatic-silk'), 3), 44);
   assert.equal(shaderGradientFieldOfView(getShaderGradientStudy('japanese-mist'), 3), 48);
   assert.equal(shaderGradientFieldOfView(study, NaN), shaderGradientFieldOfView(study, 1));
+});
+
+test("the plane folds carry both theme colours at their real height instead of clipping to raw primaries", () => {
+  const luminance = (color) => color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
+  for (const theme of FLUX_THEMES) {
+    for (const id of ["japanese-mist", "acid-orchard"]) {
+      const study = getShaderGradientStudy(id);
+      const stops = gradientStops(id, shaderGradientPalette(id, theme));
+      for (const strength of [study.uStrength, study.uStrength + 2.8, study.uStrength + 6.4]) {
+        const [first, second, third] = gradientShaderColors(study, stops, strength);
+        const height = strength * (study.type === "plane" ? 0.21 : 0.3);
+        // The upstream mix, in the middle of the field, at the hollow and at the crest.
+        const at = (z) => first.map((value, index) => (value + second[index]) / 2 * (1 - z) + third[index] * z);
+        const values = [...at(-height), ...at(height)];
+        assert.ok(values.every((value) => value > -0.6 && value < 1.4), `${theme.id} ${id} ${values}`);
+        assert.ok(Math.abs(luminance(at(height)) - luminance(at(-height))) > 0.4, `${theme.id} ${id} relief`);
+      }
+    }
+  }
+});
+
+test("Silk opens with road and brake but stays a fold, and the planes keep the registered response", () => {
+  const silk = getShaderGradientStudy("chromatic-silk");
+  const at = (speedKmh, underwaterAmount) => gradientFold(silk, shaderGradientResponse(silk, { speedKmh, responseMode: "road", underwaterAmount }));
+  const [rest, cruise, fast, brake] = [at(0, 0), at(70, 0), at(130, 0), at(130, 1)];
+  assert.equal(rest.strength, silk.uStrength);
+  assert.ok(rest.strength < cruise.strength && cruise.strength < fast.strength && fast.strength < brake.strength);
+  assert.ok(rest.density < fast.density && fast.density < brake.density);
+  assert.ok(brake.strength < silk.uStrength + 1.1);
+  const orchard = getShaderGradientStudy("acid-orchard");
+  const response = shaderGradientResponse(orchard, { speedKmh: 130, responseMode: "road" });
+  assert.deepEqual(gradientFold(orchard, response), { strength: response.uStrength, density: response.uDensity });
+  assert.equal(gradientExposure(orchard, 1.3), 1);
+});
+
+test("an onset opens the fold within 100 ms and settles more slowly, independent of frame rate", () => {
+  const rest = { uSpeed: 1, uFrequency: 1, uStrength: 1, uDensity: 1, brightness: 1, rotationZ: 0 };
+  const loud = { ...rest, uStrength: 2, brightness: 2, rotationZ: 32 };
+  const run = (fps, seconds) => {
+    let state = advanceGradientMotion(null, rest, 0);
+    for (let frame = 0; frame < Math.round(fps * seconds); frame += 1) state = advanceGradientMotion(state, loud, 1 / fps);
+    return state;
+  };
+  assert.ok(run(60, 0.1).uStrength > 1.8);
+  for (const key of ["uStrength", "rotationZ"]) assert.ok(Math.abs(run(30, 0.4)[key] - run(120, 0.4)[key]) < 1e-9, key);
+  assert.ok(run(60, 2).rotationZ <= 32 && run(60, 2).rotationZ > 31.9);
+  const falling = advanceGradientMotion({ ...loud, turnVelocity: 0 }, rest, 0.05);
+  assert.ok(falling.uStrength > 1.75);
+});
+
+test("Silk shares the corners of the upstream sphere without moving a triangle", () => {
+  const source = new IcosahedronGeometry(1, 64);
+  const { position, normal, uv } = source.attributes;
+  const shared = sharedIcosahedron(position.array, normal.array, uv.array);
+  assert.equal(shared.index.length, position.count);
+  assert.ok(shared.position.length / 3 < position.count / 5);
+  for (let corner = 0; corner < shared.index.length; corner += 1) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      const from = position.array[corner * 3 + axis];
+      if (Math.abs(shared.position[shared.index[corner] * 3 + axis] - from) > 1e-5) assert.fail(`corner ${corner}`);
+      if (Math.abs(shared.normal[shared.index[corner] * 3 + axis] - normal.array[corner * 3 + axis]) > 1e-5) assert.fail(`normal ${corner}`);
+    }
+  }
+  assert.equal(sharedIcosahedron(new Float32Array(90), new Float32Array(90), new Float32Array(60)), null);
+  source.dispose();
+});
+
+test("one finishing pass replaces the upstream grain chain and is released with the field", () => {
+  assert.match(fieldSource, /grain="off"/);
+  assert.match(fieldSource, /<GradientFinish /);
+  assert.equal([...finishSource.matchAll(/texture\(/g)].length, 1);
+  assert.match(finishSource, /HalfFloatType/);
+  assert.match(finishSource, /pass\.target\.dispose\(\)/);
+  assert.match(finishSource, /pass\.material\.dispose\(\)/);
+});
+
+test("the canvas owns the panel's pixels up to 1.6 and never changes density on its own", () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "devicePixelRatio");
+  try {
+    for (const [ratio, expected] of [[1, 1], [1.53, 1.53], [3, 1.6]]) {
+      Object.defineProperty(globalThis, "devicePixelRatio", { value: ratio, configurable: true });
+      assert.equal(shaderGradientPixelDensity(0), expected);
+      assert.equal(shaderGradientPixelDensity(1, true), expected);
+    }
+  } finally {
+    if (before) Object.defineProperty(globalThis, "devicePixelRatio", before);
+    else delete globalThis.devicePixelRatio;
+  }
 });
