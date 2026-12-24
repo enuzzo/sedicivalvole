@@ -125,7 +125,7 @@ try {
       save(path.join(frames, `${String(shot++).padStart(4, '0')}.jpg`), await page.evaluate(() => { fluxDrive.step(0); return fluxDrive.picture(); }));
     }
     // yuv420p halves both sides, so 773 x 601 gains one duplicated column and row.
-    if (film) execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(frames, '%04d.jpg'), '-vf', 'scale=774:602:flags=lanczos', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '17', '-preset', 'slow', '-movflags', '+faststart', path.join(out, `${tag}.mp4`)]);
+    if (film) execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(frames, '%04d.jpg'), '-vf', 'scale=774:602:flags=lanczos:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '17', '-preset', 'slow', '-movflags', '+faststart', path.join(out, `${tag}.mp4`)]);
     else execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(frames, '%04d.jpg'), '-frames:v', '1', '-vf', `scale=480:-1,tile=4x${Math.ceil(count / 4)}:padding=4`, path.join(out, `${tag}-strip.png`)]);
     rmSync(frames, { recursive: true, force: true });
     console.log(JSON.stringify(await page.evaluate(() => fluxDrive.state())), errors);
