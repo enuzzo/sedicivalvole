@@ -61,19 +61,29 @@ function resolvableSamples(gl) {
   return Math.min(2, offered?.[0] ?? 0);
 }
 
+/** How each study is finished: hue led home, grain, size of the scene target, two samples per pixel. */
+export const GRADIENT_FINISH = Object.freeze({
+  waterPlane: Object.freeze({ grade: 0, grain: 1, scale: 1, smooth: true }),
+  // The upstream plane is one segment wide; its long strips hatch faintly without more grain.
+  plane: Object.freeze({ grade: 0, grain: 2.4, scale: 1, smooth: true }),
+  // The cosmic shader is heavy and its mesh dense: multisampling would shade it again on every triangle edge.
+  sphere: Object.freeze({ grade: 0.6, grain: 1, scale: 0.9, smooth: false }),
+});
+
 /**
  * Replaces the upstream grain chain (a composer and a halftone pass of about a
  * hundred texture reads per pixel) with one read per pixel. The upstream scene is
  * rendered untouched into a target that keeps colours beyond the screen's range,
  * then finished once on the canvas.
  */
-export function GradientFinish({ stops, grade = 0, grain = 1 }) {
+export function GradientFinish({ stops, type }) {
   const gl = useThree((state) => state.gl);
+  const { grade, grain, scale, smooth } = GRADIENT_FINISH[type];
   const pass = useMemo(() => {
     const wide = gl.extensions.has("EXT_color_buffer_float") || gl.extensions.has("EXT_color_buffer_half_float");
     const target = new THREE.WebGLRenderTarget(1, 1, {
       type: wide ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      samples: wide ? resolvableSamples(gl) : 2,
+      samples: !smooth ? 0 : wide ? resolvableSamples(gl) : 2,
       generateMipmaps: false,
     });
     const geometry = new THREE.BufferGeometry();
@@ -101,7 +111,7 @@ export function GradientFinish({ stops, grade = 0, grain = 1 }) {
     const scene = new THREE.Scene();
     scene.add(triangle);
     return { target, geometry, material, scene, camera: new THREE.Camera(), age: 0 };
-  }, [gl]);
+  }, [gl, smooth]);
   useEffect(() => () => {
     pass.target.dispose();
     pass.geometry.dispose();
@@ -110,8 +120,8 @@ export function GradientFinish({ stops, grade = 0, grain = 1 }) {
 
   // A positive priority hands the frame to this callback: the scene is drawn once, here.
   useFrame(({ scene, camera, size }, deltaSeconds) => {
-    const width = Math.max(1, Math.round(size.width));
-    const height = Math.max(1, Math.round(size.height));
+    const width = Math.max(1, Math.round(size.width * scale));
+    const height = Math.max(1, Math.round(size.height * scale));
     if (pass.target.width !== width || pass.target.height !== height) pass.target.setSize(width, height);
     pass.age += Math.min(0.1, Math.max(0, deltaSeconds));
     const { uniforms } = pass.material;

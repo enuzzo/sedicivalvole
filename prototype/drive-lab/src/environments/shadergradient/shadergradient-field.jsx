@@ -334,7 +334,7 @@ export default function ShaderGradientField({
           powerPreference="high-performance"
         >
           {field}
-          <GradientFinish stops={stops} grade={study.type === "sphere" ? 0.6 : 0} grain={study.type === "plane" ? 2.4 : 1} />
+          <GradientFinish stops={stops} type={study.type} />
           <LiveGradientField study={study} stops={stops} readResponse={readResponse} brightnessOf={brightnessOf} onContextGone={onContextGone} />
         </ShaderGradientCanvas>
       </ShaderGradientBoundary>
