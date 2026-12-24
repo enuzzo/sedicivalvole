@@ -8,6 +8,8 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright")
 const base = process.env.QA_URL || "http://localhost:5183/";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || undefined, args: ["--mute-audio"] });
 const report = [];
+// Generous on purpose: a busy machine must not look like a clipped label.
+const PATIENCE = Number(process.env.QA_PATIENCE_MS) || 180000;
 // Measure settled chrome geometry, as in the visual regression gate. The
 // animated canvas/iframe backdrop is irrelevant to typography and can exhaust
 // the six-second controls window on software-rendered headless hosts.
@@ -40,8 +42,10 @@ try {
   for (const appearance of ["dark", "light"]) {
     const context = await browser.newContext({ viewport: { width: 773, height: 601 }, colorScheme: appearance, reducedMotion: "reduce" });
     const page = await context.newPage();
-    page.setDefaultTimeout(60000);
+    page.setDefaultTimeout(PATIENCE);
     await page.route("**/api/send-diagnostic.php", (route) => route.abort());
+    // The check measures type, not visits: a test run must not count as one, nor wait for a slow third party.
+    await page.route(/^https:\/\/[^/]*(googletagmanager|google-analytics)\.com\//, (route) => route.abort());
     await page.addInitScript((appearance) => {
       if (!sessionStorage.getItem("t")) { localStorage.clear(); localStorage.setItem("sedicivalvole.appearance.v1", appearance); sessionStorage.setItem("t", "1"); }
       // Typography QA uses a stable launch choice, like the visual baseline.
@@ -54,7 +58,7 @@ try {
     await page.getByRole("button", { name: /^START/ }).waitFor();
     await page.locator(".cockpit-sources button", { hasText: "Play the Road" }).click();
     await page.locator(".cockpit-start").click();
-    await page.locator(".app.phase-running").waitFor({ timeout: 20000 });
+    await page.locator(".app.phase-running").waitFor();
     await page.waitForTimeout(2500);
     // The real keyboard wake also works on maps, which consume central taps.
     // Avoid spending the six-second wake window on extra browser round trips.
