@@ -307,6 +307,26 @@ const ATTACKS = {
     await Promise.all([lane(), lane()]);
     return { broken: failed.length > 0, failed, rows };
   },
+  /** Every score of the library in turn at 110 km/h, then one finger too fast: sound all along, the band baked once. */
+  async 'score-switching'() {
+    const { page, context, errors } = await open({ gps: { speed: 30.6 }, preferences: { 'sedicivalvole.preferences.v2': { genreId: 'fracture', musicMode: 'play-road' } } }), rows = {}, failed = [];
+    await launch(page, { music: 'Play the Road' }); await page.waitForTimeout(6000);
+    await page.keyboard.press('Tab'); await page.locator('.score-control').press('Enter');
+    const entries = page.locator('.play-road-library .score-entry'), names = (await entries.locator('.score-entry-title').allInnerTexts()).map(text => text.replace(/[^a-z]/gi, ''));
+    const control = () => page.locator('.score-control .control-value strong').textContent();
+    await shot(page, 'score-switching');
+    for (const index of [...names.keys(), ...[...names.keys()].reverse()]) {
+      const name = names[index], row = { arriving: null }; rows[`${Object.keys(rows).length + 1} ${name}`] = row;
+      await entries.nth(index).press('Enter'); row.arriving = await heard(page, 5000); row.settled = await heard(page, 3000); row.shown = await control();
+      if (!(row.arriving?.level > -50) || !(row.settled?.level > -50)) failed.push([name, 'silent']); if (row.arriving?.peak > 1 || row.settled?.peak > 1) failed.push([name, 'clips']); if (!row.shown.toLowerCase().startsWith(name.toLowerCase())) failed.push([name, row.shown]);
+    }
+    for (let i = 0; i < 24; i++) { await entries.nth(i * 3 % names.length).press('Enter'); await page.waitForTimeout(i % 4 ? 60 : 400); }
+    const wanted = names[23 * 3 % names.length], last = await until(control, text => text.toLowerCase() === wanted.toLowerCase(), 12000), after = await heard(page, 4000);
+    if (last.ms === null) failed.push(['too fast', wanted, last.value]); if (!(after?.level > -50)) failed.push(['too fast', 'silent']);
+    const baked = await page.evaluate(() => Object.entries(window.qaAlive.workersMade).filter(([name]) => /bake/.test(name)).reduce((sum, [, n]) => sum + n, 0)); if (baked > 1) failed.push(['baked', baked]);
+    await context.close();
+    return { broken: failed.length > 0 || errors.length > 0, failed, names, rows, last: last.value, after, baked, errors: [...new Set(errors)] };
+  },
   /** Veduta squeezed, rotated, moved to another display, restyled too fast and thrown across the map. */
   async 'veduta-abuse'() {
     const { page, context, errors, cdp } = await open({ gps: { speed: 20, latitude: 46.0037, longitude: 8.9511, heading: 20 } }), failed = [];
