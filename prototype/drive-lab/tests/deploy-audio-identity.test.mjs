@@ -326,7 +326,7 @@ assert not module.is_recognized_retired_brand("unknown.png", new_master)
   });
 });
 
-test("the artwork gate admits only the exact retired PNG visual previews", () => {
+test("the artwork gate admits only the exact published visual previews", () => {
   const program = String.raw`
 import importlib.util
 import sys
@@ -337,8 +337,13 @@ spec = importlib.util.spec_from_file_location("sedicivalvole_deploy", sys.argv[1
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
-assert len(module.RETIRED_VISUAL_PREVIEW_HASHES) == 12
-assert all(name.endswith(".png") for name in module.RETIRED_VISUAL_PREVIEW_HASHES)
+# 12 PNGs, 10 replaced WebPs, and the 11 previews first published on 2026-12-24.
+names = list(module.RETIRED_VISUAL_PREVIEW_HASHES)
+assert (sum(n.endswith(".png") for n in names), len(names)) == (12, 33)
+for name in names:
+    shipped = Path(sys.argv[1]).parent.parent / "prototype/drive-lab/public/artwork/visuals" / name
+    if shipped.exists():
+        assert module.is_recognized_retired_visual_preview(f"visuals/{name}", shipped.read_bytes()), name
 module.RETIRED_VISUAL_PREVIEW_HASHES = {"aperture.png": module.sha256_bytes(b"old-preview")}
 assert module.is_recognized_retired_visual_preview("visuals/aperture.png", b"old-preview")
 assert not module.is_recognized_retired_visual_preview("visuals/aperture.png", b"altered")

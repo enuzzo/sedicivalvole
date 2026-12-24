@@ -4,6 +4,10 @@ Input: PNGs written by scripts/capture-visual-previews.mjs (2x, DARK, chrome
 hidden). Each frame is centre-cropped to the 192:149 library aspect and saved
 at quality 84. Pass ids to convert a subset; air-atlas may come from an older
 real capture when local traffic data is unavailable.
+
+A redrawn preview is saved under a new name (aperture-3.webp next), because a
+changed file at a published address stays in caches: update `visualThumbnailUrl`,
+`curated-experiences.js` and the deploy script's published previews with it.
 """
 import sys
 from pathlib import Path

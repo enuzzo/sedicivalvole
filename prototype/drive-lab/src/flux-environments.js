@@ -177,9 +177,15 @@ const VISUAL_THUMBNAIL_IDS = new Set([
   "aperture", "vertigo", "meridian", "atlas", "drivey", "prtcl", "discover",
   "stats", "air-atlas", "veduta", "basalt", "japanese-mist", "acid-orchard", "chromatic-silk",
 ]);
+/** Second frames, December 24: a redrawn preview gets a new name, or caches keep serving the old one. */
+const SECOND_THUMBNAILS = new Set([
+  "aperture", "vertigo", "meridian", "atlas", "drivey", "prtcl", "air-atlas",
+  "japanese-mist", "acid-orchard", "chromatic-silk",
+]);
 export function visualThumbnailUrl(id) {
-  const key = id === "shadergradient" ? "japanese-mist" : id;
-  return `/artwork/visuals/${VISUAL_THUMBNAIL_IDS.has(key) ? key : "aperture"}.webp`;
+  const wanted = id === "shadergradient" ? "japanese-mist" : id;
+  const key = VISUAL_THUMBNAIL_IDS.has(wanted) ? wanted : "aperture";
+  return `/artwork/visuals/${key}${SECOND_THUMBNAILS.has(key) ? "-2" : ""}.webp`;
 }
 
 export function getFluxEnvironment(environmentId) {

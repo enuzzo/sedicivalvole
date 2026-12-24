@@ -86,6 +86,30 @@ RETIRED_VISUAL_PREVIEW_HASHES = {
     "prtcl.png": "42c192a08c279a820d9492400704a3e874feb3bec544bc78a7f29dfd82d0a027",
     "stats.png": "1a7ca5497fac7c61db6f9502cc5a4f17d5cbcaead2f47b87c12af1099df44bbe",
     "vertigo.png": "e0fe15c98ed06382328267446b10ff777f92e75f4ba4bf19562e3ef7ac385a65",
+    # WebP previews published until 20261224-1030.7b311ba, replaced under new names
+    # because a changed file at an old address would stay in caches.
+    "acid-orchard.webp": "255e48a21705afcf26ad68d51ffabb5e1676c15d8acfd58077db65601a1c09c8",
+    "air-atlas.webp": "305b0d3b5023e6d713d75bad3cddf891be11945c9d7e4d1115ff8f7120c69a36",
+    "aperture.webp": "1568b0c67fa0ee61caeb5099c0843ed15be6024a3db7316d83dacc40838af4ed",
+    "atlas.webp": "fbdb4b04fa010922056a09a3dca9615d0d8d8bf73162cea80ba4ea9b23929cbc",
+    "chromatic-silk.webp": "2ccbc51eb3f6491ab675e68506585c2c518688ea5a253e032fc94d78da9bcd78",
+    "drivey.webp": "eacb4a179bb9280edb18d2feddec1e0782f85195964d8f94a81fded248d49a2e",
+    "japanese-mist.webp": "82faeabbfa5727bddc23fb6e72eb621a6e86bba561268a011197dfa8dbd6d084",
+    "meridian.webp": "445a5096b8e26e1dd8739a4bc5e4b75b30ecd5d2fa170eb66df10e3fc1cfa1c6",
+    "prtcl.webp": "1bd35268855f95255f325a06cdf6ea2bcfd3616dd975b3304d40a47f1e1d28c0",
+    "vertigo.webp": "1a2a83630c32b88146c7d438bf00890703455501ccceb84eb245a14b8ea6b902",
+    # Previews first published on 2026-12-24: admitted when an older build is rolled back.
+    "acid-orchard-2.webp": "e9a09f18a024ef77994138a13d3a9a3d5159e20fa54b1de2c3cd54fac7047602",
+    "air-atlas-2.webp": "e5166c1fb1a7145f403be030204050149a7c00816619be504265513c8af7cb83",
+    "aperture-2.webp": "23eb81f64ce47946a5b0db80410fc2db1d658fff5a0cf43c3e89e9abfc24e7b0",
+    "atlas-2.webp": "ffba3dc2acec8e88ff461b6cdaf6406b86f301cd1f841689cf7a544d406dc1b1",
+    "chromatic-silk-2.webp": "aaaef7a27470aa55e1e5bdbf721211f3704d928345fc8805f252d8dc39df6319",
+    "drivey-2.webp": "e2cc42eabd30b9ccd60312b2ed5f0d514c26a9373dafe0170dabaa722f5e3b54",
+    "japanese-mist-2.webp": "006dc14b0fb0c46c497fa814f46b18ce7cd9766982c3e354ecf37d24baf43a98",
+    "meridian-2.webp": "043c1b91f702e6d5a76032441c452fa054d213048ab83f3afef9a9f24d1e510e",
+    "prtcl-2.webp": "1858d87a33997d91733e150eb7c538c7056599ec090d960cb173079c60595b79",
+    "vertigo-2.webp": "a23c85e0faa0e246205259bfd5be14eb77a80ba9ad766aba7a4c2c61b41ecc9a",
+    "basalt.webp": "94369cbd814f54954d731b677ff16941a91ae388153a8baa96022c86347b34f7",
 }
 MOTION_PAIR_ENDPOINT = "motion-pair.php"
 MOTION_PAIR_ENDPOINT_HASHES = {
@@ -400,7 +424,7 @@ def is_recognized_retired_visual_preview(
     relative_path: Path | str,
     payload: bytes,
 ) -> bool:
-    """Admit only byte-identical PNG previews replaced by WebP derivatives."""
+    """Admit only byte-identical published previews that the local build does not ship."""
     path = Path(relative_path)
     if len(path.parts) != 2 or path.parts[0] != "visuals":
         return False
