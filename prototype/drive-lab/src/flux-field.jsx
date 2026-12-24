@@ -9,6 +9,7 @@ import {
   apertureReadout,
   aperturePixelRatio,
   apertureShaderControls,
+  apertureShutter,
   apertureSmoothing,
   apertureWall,
   advanceApertureRings,
@@ -18,8 +19,6 @@ export { APERTURE_TUNING, WALL_APPROACH_SPEED_KMH, apertureReadout, apertureWall
 
 /** Below this the vehicle counts as standing still for recolouring. */
 const REST_RECOLOUR_SPEED_KMH = 1;
-/** Seconds between resting re-deals. */
-const REST_RECOLOUR_INTERVAL_SECONDS = 4.5;
 
 const VERTEX_SHADER = `#version 300 es
   in vec2 a_position;
@@ -41,6 +40,7 @@ const FRAGMENT_SHADER = `#version 300 es
   uniform float u_terminalVelocity;
   uniform float u_voidActive;
   uniform float u_flow;
+  uniform float u_shutter;
   uniform float u_brake;
   uniform float u_bass;
   uniform float u_presence;
@@ -49,6 +49,7 @@ const FRAGMENT_SHADER = `#version 300 es
   uniform float u_curve;
   uniform float u_bank;
   uniform float u_restRecolour;
+  uniform float u_restSettle;
   uniform vec3 u_base;
   uniform vec3 u_mid;
   uniform vec3 u_light;
@@ -57,57 +58,33 @@ const FRAGMENT_SHADER = `#version 300 es
   in vec2 v_uv;
   out vec4 outColor;
 
+  // Plates down each side wall. Ceiling and floor take the nearest whole number
+  // for the screen, so every wall ends on a joint and the four corners close.
+  const float SIDE_LANES = 7.0;
+  // Half-width of a joint. One step of depth is 3.5 plates long, so the same
+  // physical gap across the tunnel is 3.5 times thinner in depth units.
+  const float JOINT = 0.085;
+  const float DEPTH_JOINT = 0.032;
+
   float hash21(vec2 point) {
     point = fract(point * vec2(123.34, 456.21));
     point += vec2(dot(point, point + vec2(45.32)));
     return fract(point.x * point.y);
   }
 
-  // "footprint" is the size of one pixel in tile units. Far tiles shrink below
-  // a pixel; fading their joints by it keeps the distance calm, not sparkling.
-  vec3 shadeGrid(vec2 gridPos, bool isSide, vec2 footprint, float light) {
-    float transFract = isSide ? fract(gridPos.y) : fract(gridPos.x);
-    float longFract = isSide ? fract(gridPos.x) : fract(gridPos.y);
-    float transCell = isSide ? floor(gridPos.y) : floor(gridPos.x);
-    vec2 tileId = floor(gridPos);
-    float tone = hash21(tileId + vec2(8.0, 29.0));
-    float tilePhase = hash21(tileId + vec2(1.23, 4.56));
-    float localTime = (u_restRecolour / 4.5) + tilePhase;
-    float currentStep = floor(localTime);
-    float fade = smoothstep(0.666, 1.0, fract(localTime));
-    float colorIndexA = floor(hash21(tileId + vec2(41.0, 13.0) + currentStep) * 4.0);
-    float colorIndexB = floor(hash21(tileId + vec2(41.0, 13.0) + currentStep + 1.0) * 4.0);
-    float transInset = mix(0.085, 0.44, u_terminalVelocity);
-    float longInset = mix(mix(0.085, 0.02, u_velocity), 0.0, u_terminalVelocity);
-    vec2 pixel = isSide ? footprint.yx : footprint;
-    float transEdge = min(transFract, 1.0 - transFract) - transInset;
-    float longEdge = min(longFract, 1.0 - longFract) - longInset;
-    float transMask = smoothstep(-0.5 * pixel.x, max(0.02, pixel.x), transEdge);
-    float longMask = smoothstep(-0.5 * pixel.y, max(0.02, pixel.y), longEdge);
-    transMask = mix(transMask, 1.0 - 2.0 * transInset, smoothstep(0.5, 1.2, pixel.x));
-    longMask = mix(longMask, 1.0 - 2.0 * longInset, smoothstep(0.5, 1.2, pixel.y));
-    float tileMask = transMask * longMask;
-    // A lit bevel just inside each joint: the tiles are plates with thickness.
-    float bevel = (1.0 - smoothstep(0.0, 0.05, min(transEdge, longEdge)))
-      * (1.0 - smoothstep(0.06, 0.3, max(pixel.x, pixel.y))) * (1.0 - u_terminalVelocity);
-    vec3 darkPanel = mix(u_base, u_mid, 0.66);
-    vec3 panelA = mix(mix(mix(darkPanel, u_mid, step(0.5, colorIndexA)), u_light, step(1.5, colorIndexA)), u_accent, step(2.5, colorIndexA));
-    vec3 panelB = mix(mix(mix(darkPanel, u_mid, step(0.5, colorIndexB)), u_light, step(1.5, colorIndexB)), u_accent, step(2.5, colorIndexB));
-    vec3 panel = mix(panelA, panelB, fade);
-    panel *= mix(0.95 + tone * 0.10, 0.90 + tone * 0.20, u_velocity);
-    float streakHash = hash21(vec2(isSide ? 1.0 : 0.0, transCell) + 19.8);
-    vec3 streakColor = mix(u_light, u_accent, step(0.45, streakHash));
-    streakColor = mix(streakColor, u_mid, step(0.85, streakHash));
-    panel = mix(panel, streakColor, u_terminalVelocity);
-    // Satin plates: a soft sheen across each face, steady while it travels.
-    panel *= 0.94 + 0.12 * (transFract * 0.6 + longFract * 0.4);
-    panel += mix(panel, u_light, 0.5) * bevel * 0.22;
-    // With music the plates rest a little darker, so the light has room to rise.
-    panel *= 1.0 - u_presence * 0.36;
-    // Light rings and bass reach some plates more than others, by their tone.
-    vec3 lit = mix(panel, mix(u_light, u_accent, 0.35), 0.4) * (0.55 + tone * 0.9);
-    panel += lit * light;
-    return mix(u_base, panel, tileMask);
+  // The exact share of a box "width" wide that is plate, not joint, when its
+  // centre lies "edge" from the nearest joint. It stays right below one pixel,
+  // so far joints dim evenly instead of sparkling.
+  float plateCover(float edge, float joint, float width) {
+    float reach = 0.5 * width;
+    return 1.0 - clamp((min(edge + reach, joint) - max(edge - reach, -joint)) / width, 0.0, 1.0);
+  }
+
+  // Dark plates are the field, white and accent plates the figures on it.
+  vec3 plateColour(float pick) {
+    if (pick < 0.33) return mix(u_base, u_mid, 0.62);
+    if (pick < 0.59) return u_mid;
+    return pick < 0.79 ? u_light : u_accent;
   }
 
   float ringLight(float depth) {
@@ -115,91 +92,172 @@ const FRAGMENT_SHADER = `#version 300 es
     for (int ring = 0; ring < 3; ring += 1) {
       float behind = depth - u_rings[ring].x;
       // A crisp front with a tail that stays behind it, toward the void.
-      float front = behind < 0.0 ? exp(behind * 9.0) : exp(-behind * 3.2);
-      light += front * u_rings[ring].y;
+      light += exp(behind < 0.0 ? behind * 7.0 : behind * -2.6) * u_rings[ring].y;
     }
     return light;
   }
 
-  vec3 shadeTunnel(vec2 uvNorm) {
-    float absX = abs(uvNorm.x);
-    float absY = abs(uvNorm.y);
-    float majorAxis = max(max(absX, absY), 0.0001);
-    float depth = (1.0 / majorAxis) - 1.0;
-    bool isSide = absX >= absY;
-    vec2 gridPos;
-    if (isSide) {
-      // Every wall shares one exact longitudinal origin. The prior side-wall
-      // aspect offset shifted its depth cuts away from the top/bottom cuts,
-      // so the four perspective seams no longer met cleanly at the corners.
-      gridPos = vec2(sign(uvNorm.x) * (3.5 + depth - u_flow), uvNorm.y * 3.5 / absX);
-    } else {
-      gridPos = vec2(uvNorm.x * u_aspect * 3.5 / absY, sign(uvNorm.y) * (3.5 + depth - u_flow));
-    }
-    // The perspective is exact, so one pixel's footprint is too; derivatives
-    // would break along the four corners where the walls swap.
-    float pixel = u_pixel * (depth + 1.0);
-    vec2 footprint = isSide
-      ? vec2(pixel * (depth + 1.0) / u_aspect, pixel * 3.5)
-      : vec2(pixel * 3.5, pixel * (depth + 1.0));
-    float light = ringLight(depth) * (1.05 + u_velocity * 0.65) + u_bass * 0.16;
-    vec3 color = shadeGrid(gridPos, isSide, footprint, light);
-    // Air in the tunnel: plates lose light with distance before the void.
-    color = mix(u_base, color, mix(1.0, exp(-depth * 0.105), u_voidActive));
-    float edge = smoothstep(1.25, 0.40, max(absX * 0.75, absY));
-    color *= mix(1.0, 0.75 + edge * 0.35, u_velocity);
-    float terminusVoid = smoothstep(0.12, 0.17, majorAxis);
-    return color * mix(1.0, terminusVoid, u_voidActive);
+  // One lit plate wall. "cover" is plate against joint; light passes behind the
+  // plates, so the joints carry it whole and each plate answers in its own colour.
+  vec3 lightPlate(vec3 plate, float cover, float light) {
+    plate *= 1.0 - u_presence * 0.2;
+    plate += (plate * 1.15 + u_light * 0.035) * light;
+    vec3 joint = u_base + mix(u_accent, u_light, 0.45) * min(1.0, light * light) * 0.55;
+    return mix(joint, plate, cover);
   }
 
-  // Water swallows light with distance and bends what is left into slow bands.
-  vec3 underwater(vec3 color, vec2 point) {
-    if (u_brake < 0.002) return color;
-    float reach = clamp(1.0 - max(abs(point.x), abs(point.y)), 0.0, 1.0);
-    float caustic = sin(point.x * 7.0 + u_drift * 1.6 + sin(point.y * 5.0 + u_drift) * 1.4)
-      * sin(point.y * 6.0 - u_drift * 1.3 + sin(point.x * 4.0 - u_drift * 0.8) * 1.6);
-    vec3 deep = mix(u_base, color * mix(vec3(1.0), u_mid + 0.35, 0.75), 0.62 - reach * 0.34);
-    deep += color * u_light * pow(max(0.0, caustic), 3.0) * 0.55 * (1.0 - reach);
-    return mix(color, deep, u_brake);
+  // The standing mosaic, and the end wall it becomes as it backs away.
+  vec3 shadeWall(vec2 point, float lanes) {
+    vec2 grid = (point / u_wallSize * 0.5 + 0.5) * vec2(lanes, SIDE_LANES);
+    vec2 id = floor(grid);
+    vec2 inside = fract(grid);
+    float pixel = u_pixel * 0.5 * SIDE_LANES / u_wallSize;
+    float seed = hash21(id + vec2(8.0, 29.0));
+    float turn = u_restRecolour / 4.5 + seed;
+    float deal = floor(turn);
+    float fade = smoothstep(0.80, 1.0, fract(turn));
+    // Moving off completes every half-made change, so no mixed colour travels.
+    fade = mix(fade, step(0.5, fade), u_restSettle);
+    vec3 plate = plateColour(hash21(id + vec2(41.0, 13.0) + deal + step(0.5, fade)));
+    // A change is a flap turning over: the plate closes to a line and opens in
+    // its next colour, so two colours are never mixed into a third.
+    float open = max(0.03, abs(2.0 * fade - 1.0));
+    plate *= 0.55 + 0.45 * open;
+    inside.y = (inside.y - 0.5) / open + 0.5;
+    vec2 edge = min(inside, 1.0 - inside) * vec2(1.0, open);
+    vec2 plateEdge = clamp((edge - JOINT * vec2(1.0, open)) / pixel + 0.5, 0.0, 1.0);
+    float cover = plateEdge.x * plateEdge.y;
+    float tone = fract(seed * 57.31);
+    // Lit from above: a satin fall down each plate and one across the wall.
+    plate *= (0.90 + tone * 0.12) * (0.93 + 0.13 * inside.y) * (0.95 + 0.07 * point.y);
+    float line = 1.6 * pixel;
+    float lip = clamp((inside.y - (1.0 - JOINT - line)) / pixel, 0.0, 1.0) - 0.5 * clamp((JOINT + line - inside.y) / pixel, 0.0, 1.0);
+    plate += (plate * 0.5 + 0.02) * lip * smoothstep(0.12, 0.03, pixel);
+    // A beat opens from the middle, whole plates at a time, at the radius it
+    // would have in the tunnel: the same light, seen on a closed door.
+    vec2 centre = abs((id + 0.5) / vec2(lanes, SIDE_LANES) * 2.0 - 1.0) * u_wallSize;
+    float light = ringLight(1.0 / max(0.09, max(centre.x, centre.y)) - 1.0) * 0.62 + u_bass * 0.15;
+    return lightPlate(plate, cover, light) * mix(1.0, exp(0.13 - 0.13 / u_wallSize), u_voidActive);
+  }
+
+  // One wall of the tunnel. "size" is the half-size of the opening at this depth.
+  vec3 shadeTunnel(float across, float size, float wall, float lanes) {
+    float depth = 1.0 / size - 1.0;
+    float lane = (across * 0.5 + 0.5) * lanes;
+    // Every wall shares one exact longitudinal origin, so the cuts across
+    // ceiling, floor and sides meet at the corners.
+    float along = 3.5 + depth - u_flow;
+    float step_ = floor(along);
+    float inside = along - step_;
+    float laneId = floor(lane) + wall * 23.0;
+    float laneInside = fract(lane);
+    // One pixel in plate units; along the road the open shutter adds its travel.
+    float lanePixel = u_pixel * 0.5 * SIDE_LANES / size;
+    float blur = u_pixel / (size * size * (wall < 2.0 ? u_aspect : 1.0)) + u_shutter;
+
+    float seed = hash21(vec2(laneId, step_) + vec2(8.0, 29.0));
+    float edge = min(inside, 1.0 - inside);
+    // The shutter also carries one plate's colour into the next.
+    float spill = clamp(0.5 - edge / blur, 0.0, 0.5);
+    float nextSeed = hash21(vec2(laneId, step_ + (inside > 0.5 ? 1.0 : -1.0)) + vec2(8.0, 29.0));
+    vec3 plate = plateColour(fract(seed * 91.7)) * (0.86 + 0.2 * seed);
+    if (spill > 0.0) plate = mix(plate, plateColour(fract(nextSeed * 91.7)) * (0.86 + 0.2 * nextSeed), spill);
+
+    // Near the ceiling speed each lane becomes one band of light in one colour;
+    // the plates survive as its changing strength.
+    float laneSeed = hash21(vec2(laneId, 19.8));
+    vec3 band = laneSeed < 0.42 ? u_light : (laneSeed < 0.8 ? u_accent : u_mid);
+    plate = mix(plate, band * (0.24 + 0.95 * mix(seed, nextSeed, spill)), u_terminalVelocity);
+
+    // Each plate is a louvre: brighter at the edge that leads toward the viewer.
+    plate *= 1.12 - 0.34 * mix(inside, inside > 0.5 ? 0.0 : 1.0, spill);
+    float joint = mix(JOINT, 0.15, u_terminalVelocity);
+    float cover = plateCover(min(laneInside, 1.0 - laneInside), joint, lanePixel)
+      * plateCover(edge, DEPTH_JOINT, blur);
+    float lip = clamp((DEPTH_JOINT + 0.02 - inside) / 0.02, 0.0, 1.0) * smoothstep(0.09, 0.03, blur);
+    plate += (plate * 0.55 + 0.03) * lip;
+
+    float light = ringLight(depth) * (0.95 + u_velocity * 0.5) + u_bass * 0.2;
+    vec3 colour = lightPlate(plate, cover, light);
+    // The box has a floor, sides and a ceiling, and its corners hold shadow.
+    float corner = across * across;
+    corner *= corner;
+    colour *= (wall < 2.0 ? 0.90 : (wall < 2.5 ? 0.72 : 1.04)) * (1.0 - 0.40 * corner * corner);
+    // Air: plates lose light with distance and are gone before the void.
+    colour = mix(u_base * 0.6, colour, mix(1.0, exp(-depth * 0.15), u_voidActive));
+    colour *= mix(1.0, 0.72 + 0.34 * smoothstep(1.2, 0.5, size), u_velocity);
+    return colour * mix(1.0, smoothstep(0.122, 0.18, size), u_voidActive);
+  }
+
+  // Water swallows the light with distance and returns it in slow, thin nets.
+  // The nets lie on the walls, in the walls' own perspective.
+  vec3 underwater(vec3 colour, vec2 net, float size) {
+    net += vec2(u_drift * 0.35, -u_drift * 0.5);
+    float ripple = abs(sin(net.x + 1.7 * sin(net.y + u_drift * 0.5)) + sin(net.y * 1.3 + 1.4 * sin(net.x * 0.8 - u_drift * 0.7)));
+    float caustic = exp(-ripple * 3.6);
+    float reach = smoothstep(0.10, 0.6, size);
+    vec3 deep = mix(u_base + u_mid * 0.05, colour * (u_mid * 0.8 + 0.40), 0.3 + 0.6 * reach);
+    deep += (colour * 1.2 + mix(u_mid, u_light, 0.2) * 0.09) * caustic * reach;
+    return mix(colour, deep, u_brake);
+  }
+
+  // How far the opening at "travel" (0 at the viewer, 1 at the end) has slid sideways.
+  float curveOffset(float travel) {
+    return u_curve * (0.18 + travel * (0.56 + 0.16 * travel));
   }
 
   void main() {
-    vec2 uv_norm = v_uv * 2.0 - 1.0;
+    vec2 point = v_uv * 2.0 - 1.0;
     // The tunnel banks into the curve, rotated in square screen space so the
     // rectangle does not shear.
-    vec2 banked = vec2(uv_norm.x * u_aspect, uv_norm.y);
     float bankCos = cos(u_bank);
     float bankSin = sin(u_bank);
-    banked = vec2(banked.x * bankCos - banked.y * bankSin, banked.x * bankSin + banked.y * bankCos);
-    uv_norm = vec2(banked.x / u_aspect, banked.y);
-    // A shared depth warp bends all four walls together, preserving their seams.
-    // The near field translates gently; the middle and far field bend further.
-    float bendDepth = 1.0 - clamp(max(abs(uv_norm.x), abs(uv_norm.y)), 0.0, 1.0);
-    uv_norm.x -= u_curve * (0.18 + 0.56 * bendDepth + 0.16 * bendDepth * bendDepth);
-    // UNDERWATER: the corridor is pressed inward and seen through moving water.
-    // The swell is a refraction of the walls themselves, not an overlay, and it
-    // grows toward the viewer so the far end stays the fixed point.
-    float near = max(abs(uv_norm.x), abs(uv_norm.y));
-    uv_norm += u_brake * near * vec2(
-      sin(uv_norm.y * 5.2 + u_drift * 2.3) * 0.030 + sin(uv_norm.y * 11.0 - u_drift * 1.7) * 0.010,
-      sin(uv_norm.x * 4.4 - u_drift * 1.9) * 0.026
-    );
-    uv_norm *= 1.0 + u_brake * (0.16 + 0.05 * bendDepth);
+    point.x *= u_aspect;
+    point = vec2(point.x * bankCos - point.y * bankSin, point.x * bankSin + point.y * bankCos);
+    point.x /= u_aspect;
+    if (u_brake > 0.002) {
+      // UNDERWATER: the corridor is pressed inward and seen through moving water.
+      // The swell refracts the walls themselves and grows toward the viewer, so
+      // the far end stays the fixed point.
+      float near = max(abs(point.x), abs(point.y));
+      point += u_brake * near * vec2(
+        sin(point.y * 5.2 + u_drift * 2.3) * 0.030 + sin(point.y * 11.0 - u_drift * 1.7) * 0.010,
+        sin(point.x * 4.4 - u_drift * 1.9) * 0.026
+      );
+      point *= 1.0 + u_brake * (0.21 - 0.05 * near);
+    }
 
-    vec2 wallPixel = vec2(u_pixel * 3.5 / u_wallSize);
-    bool insideWall = max(abs(uv_norm.x), abs(uv_norm.y)) <= u_wallSize;
-    if (insideWall && u_wallOpacity > 0.995) {
-      vec2 wallGrid = vec2(uv_norm.x * u_aspect, uv_norm.y) * (3.5 / u_wallSize);
-      vec3 wall = shadeGrid(wallGrid, false, wallPixel, u_bass * 0.6);
-      outColor = vec4(underwater(wall, uv_norm), 1.0);
-      return;
+    float lanes = max(3.0, floor(SIDE_LANES * u_aspect + 0.5));
+    // Every opening stays an upright rectangle and only slides sideways with
+    // depth, so a bend is a true curve and the corners stay closed. Ceiling and
+    // floor give the depth directly; a side wall solves the same offset for it.
+    float size = abs(point.y);
+    float centred = point.x - curveOffset(1.0 - size);
+    float wall = point.y > 0.0 ? 2.0 : 3.0;
+    float across = centred / max(size, 0.0001);
+    if (abs(centred) > size) {
+      float side = sign(centred);
+      float a = -side * 0.16 * u_curve;
+      float b = 1.0 - side * 0.56 * u_curve;
+      float c = side * (point.x - 0.18 * u_curve) - 1.0;
+      size = 1.0 + 2.0 * c / (b + sqrt(max(0.0, b * b - 4.0 * a * c)));
+      across = point.y / max(size, 0.0001);
+      wall = side > 0.0 ? 0.0 : 1.0;
     }
-    vec3 color = shadeTunnel(uv_norm);
-    if (insideWall && u_wallOpacity > 0.001) {
-      vec2 wallGrid = vec2(uv_norm.x * u_aspect, uv_norm.y) * (3.5 / u_wallSize);
-      color = mix(color, shadeGrid(wallGrid, false, wallPixel, u_bass * 0.6), u_wallOpacity);
-    }
-    outColor = vec4(underwater(color, uv_norm), 1.0);
+    size = max(size, 0.0001);
+
+    vec2 onWall = vec2(point.x - curveOffset(1.0 - u_wallSize), point.y);
+    bool insideWall = u_wallOpacity > 0.001 && max(abs(onWall.x), abs(onWall.y)) <= u_wallSize;
+    vec3 colour = insideWall && u_wallOpacity > 0.995
+      ? vec3(0.0)
+      : shadeTunnel(across, size, wall, wall < 2.0 ? SIDE_LANES : lanes);
+    if (insideWall) colour = mix(colour, shadeWall(onWall, lanes), u_wallOpacity);
+    if (u_brake > 0.002) colour = insideWall
+      ? underwater(colour, onWall / u_wallSize * 2.6, 1.0)
+      : underwater(colour, vec2(across * 2.6 + wall * 1.7, 2.9 / size), size);
+    // Half a step of ordered noise keeps the long gradients free of bands.
+    float grain = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))));
+    outColor = vec4(colour + (grain - 0.5) / 255.0, 1.0);
   }
 `;
 
@@ -225,16 +283,15 @@ function cssColor(rgb, alpha = 1) {
   return `rgb(${rgb.map((value) => Math.round(value * 255)).join(" ")} / ${alpha})`;
 }
 
-function smoothstep(minimum, maximum, value) {
-  const normalized = Math.min(1, Math.max(0, (value - minimum) / (maximum - minimum)));
-  return normalized * normalized * (3 - 2 * normalized);
-}
-
 function mixColor(from, to, amount) {
   return from.map((value, index) => value + (to[index] - value) * amount);
 }
 
-function drawCanvasFallback(context, canvas, pressure, visualVelocity, speedKmh, palette, flow, effect, curve = 0) {
+/**
+ * The same plates, lanes and depth as the shader, filled as flat shapes: no
+ * shutter, no light and no water, at half the frame rate.
+ */
+function drawCanvasFallback(context, canvas, speedKmh, palette, flow, effect, curve = 0) {
   const ratio = aperturePixelRatio(window.devicePixelRatio, speedKmh);
   const width = Math.max(1, Math.floor(canvas.clientWidth * ratio));
   const height = Math.max(1, Math.floor(canvas.clientHeight * ratio));
@@ -242,59 +299,66 @@ function drawCanvasFallback(context, canvas, pressure, visualVelocity, speedKmh,
     canvas.width = width;
     canvas.height = height;
   }
+  const { wallSize, wallOpacity, voidActive } = apertureShaderControls(speedKmh);
+  const colours = [mixColor(palette.base, palette.mid, 0.62), palette.mid, palette.light, palette.accent];
+  const sideLanes = 7;
+  const lanes = Math.max(3, Math.round(sideLanes * width / height));
+  const joint = 0.085;
+  // An opening of half-size "size", slid sideways by the bend at its depth.
+  const spot = (x, y, size) => [
+    (x * size + apertureCurveOffset(curve, 1 - Math.min(1, size))) * width / 2 + width / 2,
+    height / 2 - y * size * height / 2,
+  ];
+  const plate = (corners, colour) => {
+    context.fillStyle = cssColor(colour);
+    context.beginPath();
+    for (const [x, y] of corners) context.lineTo(x, y);
+    context.fill();
+  };
+
   context.fillStyle = cssColor(palette.base);
   context.fillRect(0, 0, width, height);
-
-  const flatDark = mixColor(palette.base, palette.mid, 0.66);
-  const flatColors = [flatDark, palette.mid, palette.light, palette.accent];
-  const wall = apertureWall(speedKmh);
-
-  // If at standstill or low speed, draw the end wall
-  if (wall.proximity > 0.01) {
-    const tileSize = (height / 7) * wall.size;
-    const cols = Math.ceil(width / tileSize) + 2;
-    const rows = 9;
-    const centerX = width / 2;
-    const centerY = height / 2;
-
-    for (let c = -Math.floor(cols / 2); c <= Math.ceil(cols / 2); c += 1) {
-      for (let r = -Math.floor(rows / 2); r <= Math.ceil(rows / 2); r += 1) {
-        const px = centerX + (c - 0.5) * tileSize;
-        const py = centerY + (r - 0.5) * tileSize;
-        if (Math.abs(px - centerX) > (width / 2) * wall.size + tileSize) continue;
-        if (Math.abs(py - centerY) > (height / 2) * wall.size + tileSize) continue;
-
-        const colorIndex = hashCell(c + 50, r + 50) % flatColors.length;
-        context.fillStyle = cssColor(flatColors[colorIndex], wall.luminance);
-        context.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+  if (wallSize < 0.999) {
+    const first = Math.floor(-flow);
+    for (let step = first; step <= first + 7; step += 1) {
+      const near = Math.max(-0.4, step + 0.032 + flow);
+      const far = Math.min(7, step + 0.968 + flow);
+      if (far <= near) continue;
+      const nearSize = 1 / (1 + near);
+      const farSize = 1 / (1 + far);
+      const air = 1 - voidActive * (1 - Math.exp(-near * 0.22));
+      for (let wall = 0; wall < 4; wall += 1) {
+        const count = wall < 2 ? sideLanes : lanes;
+        const shade = air * [0.9, 0.9, 0.72, 1][wall];
+        for (let lane = 0; lane < count; lane += 1) {
+          const from = (lane + joint) / count * 2 - 1;
+          const to = (lane + 1 - joint) / count * 2 - 1;
+          const at = (across, size) => (wall === 0 ? spot(1, across, size) : wall === 1 ? spot(-1, across, size)
+            : spot(across, wall === 2 ? 1 : -1, size));
+          const colour = colours[hashCell(lane + wall * 23 + 50, step + 5000) % colours.length];
+          plate([at(from, nearSize), at(to, nearSize), at(to, farSize), at(from, farSize)], mixColor(palette.base, colour, shade));
+        }
+      }
+    }
+  }
+  if (wallOpacity > 0.005) {
+    // The end wall is a closed door: nothing behind it shows through its joints.
+    plate([spot(-1, -1, wallSize), spot(1, -1, wallSize), spot(1, 1, wallSize), spot(-1, 1, wallSize)], palette.base);
+    for (let column = 0; column < lanes; column += 1) {
+      for (let row = 0; row < sideLanes; row += 1) {
+        const x0 = (column + joint) / lanes * 2 - 1;
+        const x1 = (column + 1 - joint) / lanes * 2 - 1;
+        const y0 = (row + joint) / sideLanes * 2 - 1;
+        const y1 = (row + 1 - joint) / sideLanes * 2 - 1;
+        const colour = colours[hashCell(column + 50, row + 50) % colours.length];
+        plate([spot(x0, y0, wallSize), spot(x1, y0, wallSize), spot(x1, y1, wallSize), spot(x0, y1, wallSize)],
+          mixColor(palette.base, colour, wallOpacity));
       }
     }
   }
 
-  // Draw perspective bands if wall is receding
-  if (wall.proximity < 0.99) {
-    const centerX = width / 2;
-    const centerY = height / 2;
-    const terminalVelocity = smoothstep(118, 130, speedKmh);
-
-    for (let ring = 0; ring < 7; ring += 1) {
-      const z = ring + 1 - (flow % 1);
-      if (z < 1.0 || z > 8.0) continue;
-      const s = 1.0 / z;
-      const ringW = width * s;
-      const ringH = height * s;
-      const ringColor = terminalVelocity > 0.5
-        ? (ring % 2 === 0 ? palette.light : palette.accent)
-        : flatColors[ring % flatColors.length];
-
-      context.strokeStyle = cssColor(ringColor, 0.7);
-      context.lineWidth = terminalVelocity > 0.5 ? 2 : 4;
-      context.strokeRect(centerX + apertureCurveOffset(curve, 1 - s) * width * 0.5 - ringW / 2, centerY - ringH / 2, ringW, ringH);
-    }
-  }
-
   if (effect === "UNDERWATER") {
-    context.fillStyle = cssColor(palette.base, 0.16);
+    context.fillStyle = cssColor(palette.base, 0.42);
     context.fillRect(0, 0, width, height);
   }
 }
@@ -318,9 +382,6 @@ function startCanvasFallback(
   let flow = 0;
   let curveSpring = { value: 0, velocity: 0 };
   let visualPressure = reducedMotion ? Math.min(valuesRef.current.pressure, 0.28) : valuesRef.current.pressure;
-  let visualVelocity = speedToVisualVelocity(
-    reducedMotion ? Math.min(valuesRef.current.speed, 20) : valuesRef.current.speed,
-  );
   let wallSpring = { value: reducedMotion ? Math.min(valuesRef.current.speed, 20) : valuesRef.current.speed, velocity: 0 };
   let lastFrameAt = performance.now();
   let lastDrawAt = 0;
@@ -343,10 +404,6 @@ function startCanvasFallback(
         lastDrawAt = now;
         const nextPressure = reducedMotion ? Math.min(valuesRef.current.pressure, 0.28) : valuesRef.current.pressure;
         visualPressure += (nextPressure - visualPressure) * (nextPressure >= visualPressure ? 0.12 : 0.065);
-        const nextVelocity = speedToVisualVelocity(
-          reducedMotion ? Math.min(valuesRef.current.speed, 20) : valuesRef.current.speed,
-        );
-        visualVelocity += (nextVelocity - visualVelocity) * (nextVelocity >= visualVelocity ? 0.14 : 0.12);
         const nextWallSpeed = reducedMotion
           ? Math.min(valuesRef.current.speed, 20)
           : valuesRef.current.speed;
@@ -356,8 +413,6 @@ function startCanvasFallback(
         drawCanvasFallback(
           context,
           canvas,
-          visualPressure,
-          visualVelocity,
           Math.max(0, wallSpring.value),
           valuesRef.current.theme.palette,
           flow,
@@ -465,6 +520,8 @@ export function FluxField({
       bank: gl.getUniformLocation(program, "u_bank"),
       brake: gl.getUniformLocation(program, "u_brake"),
       restRecolour: gl.getUniformLocation(program, "u_restRecolour"),
+      restSettle: gl.getUniformLocation(program, "u_restSettle"),
+      shutter: gl.getUniformLocation(program, "u_shutter"),
       base: gl.getUniformLocation(program, "u_base"),
       mid: gl.getUniformLocation(program, "u_mid"),
       light: gl.getUniformLocation(program, "u_light"),
@@ -483,7 +540,7 @@ export function FluxField({
     // advances while the vehicle is effectively stopped, so as soon as it moves
     // every tile's colour is fixed for as long as it stays in the scene.
     let restSeconds = 0;
-    let restRecolour = 0;
+    let restSettle = !reducedMotion && speed < REST_RECOLOUR_SPEED_KMH ? 0 : 1;
     let visualPressure = reducedMotion ? Math.min(pressure, 0.28) : pressure;
     let visualVelocity = speedToVisualVelocity(reducedMotion ? Math.min(speed, 20) : speed);
     let wallSpring = { value: reducedMotion ? Math.min(speed, 20) : speed, velocity: 0 };
@@ -531,9 +588,13 @@ export function FluxField({
         wallSpring = advanceSpring(wallSpring, nextWallSpeed, APERTURE_WALL_SPRING, deltaSeconds);
         const visualWallSpeed = Math.max(0, wallSpring.value);
         // Flow integrates the same continuous speed, so tunnel pace never jumps per GPS sample.
-        if (!reducedMotion) flow += deltaSeconds * aperturePressureToFlowRate(visualPressure, visualWallSpeed);
+        const flowRate = reducedMotion ? 0 : aperturePressureToFlowRate(visualPressure, visualWallSpeed);
+        flow += deltaSeconds * flowRate;
 
-        if (currentSpeed < REST_RECOLOUR_SPEED_KMH) restSeconds += deltaSeconds;
+        // A plate turning over is motion: reduced motion keeps the mosaic still.
+        const resting = !reducedMotion && currentSpeed < REST_RECOLOUR_SPEED_KMH;
+        if (resting) restSeconds += deltaSeconds;
+        restSettle += ((resting ? 0 : 1) - restSettle) * (1 - Math.exp(-deltaSeconds / 0.18));
 
         const ratio = aperturePixelRatio(window.devicePixelRatio, visualWallSpeed, pixelRatio);
         pixelRatio = ratio;
@@ -574,6 +635,8 @@ export function FluxField({
         gl.uniform1f(uniforms.presence, reducedMotion ? 0 : live?.presence ?? 0);
         gl.uniform2fv(uniforms.rings, rings.rings);
         gl.uniform1f(uniforms.restRecolour, restSeconds);
+        gl.uniform1f(uniforms.restSettle, restSettle);
+        gl.uniform1f(uniforms.shutter, apertureShutter(flowRate, shaderControls.terminalVelocity));
         gl.uniform3fv(uniforms.base, palette.base);
         gl.uniform3fv(uniforms.mid, palette.mid);
         gl.uniform3fv(uniforms.light, palette.light);
