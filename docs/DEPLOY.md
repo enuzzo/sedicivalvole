@@ -124,6 +124,7 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 | Date | Record | Build |
 | --- | --- | --- |
+| 2026-12-24 17:20 | [Five accepted details](#five-accepted-details--2026-12-24) | `20261224-1705.d004570` |
 | 2026-12-24 16:33 | [Engines v9, NIGHTCAST and What's new](#engines-v9-nightcast-and-whats-new--2026-12-24) | `20261224-1617.b05a9af` |
 | 2026-12-24 14:22 | [BASALT and refined visuals](#basalt-and-refined-visuals--2026-12-24) | `20261224-1416.de3e081` |
 | 2026-12-24 10:38 | [Hostile review fixes](#hostile-review-fixes--2026-12-24) | `20261224-1030.7b311ba` |
@@ -355,6 +356,20 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 Earlier records, from [Night Instrument interface](archive/DEPLOY-HISTORY-2026-09-24.md#night-instrument-interface--2026-09-24)
 back, are kept verbatim in the archive.
+
+### Five accepted details — 2026-12-24
+
+Canonical `20261224-1705.d004570`, VERSION `0.1.0`. The five details the owner accepted on the start screen and What's new,
+and START kept at the foot of the start panel on phones.
+
+**Gates.** The whole suite passes; package identity 866; hygiene and secrets clean. On this build text fit passes 14/14 at
+773 × 575 and the visual comparison 16/16 with unchanged baselines.
+
+**Publication.** Preserve-existing publication uploaded 50 files / 7,067,833 bytes and reported `ROOT_UPLOAD_ONLY`; preflight
+and postflight report `remote_writes=NONE`. Bare and cache-busted roots are HTTP 200 with the build marker. Live at 773 × 575
+and 390 × 664 the posters name what they start, START is reachable and the page raises no error.
+
+**Rollback.** The previous release is commit `b05a9af`; tag `pre-engine-foley-20261224` still returns to the engines before v9.
 
 ### Engines v9, NIGHTCAST and What's new — 2026-12-24
 

@@ -11,9 +11,9 @@ the [DEPLOY release table](DEPLOY.md#release-table).
 ## Live release
 
 - Canonical [https://sedicivalvole.app/](https://sedicivalvole.app/): the last
-  recorded publication is **20261224-1617.b05a9af**, version 0.1.0 (December 24: engines v9
-  with generated grains and starts, NIGHTCAST, What's new), with its checks in
-  [DEPLOY](DEPLOY.md#engines-v9-nightcast-and-whats-new--2026-12-24). Nobody has heard the
+  recorded publication is **20261224-1705.d004570**, version 0.1.0 (December 24: engines v9
+  with generated grains and starts, NIGHTCAST, What's new and its five accepted details), with
+  its checks in [DEPLOY](DEPLOY.md#five-accepted-details--2026-12-24). Nobody has heard the
   engines or NIGHTCAST by ear, and none of the day's visuals has been seen in the car. The
   Veduta real-car trial of October 23 remains part of it.
 - **In the repository, not in the app:** the first three climbs of FRACTURE, the old
