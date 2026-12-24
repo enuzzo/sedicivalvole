@@ -13,6 +13,7 @@ import {
 import {
   advanceGradientMotion,
   gradientExposure,
+  gradientFold,
   gradientShaderColors,
   gradientStops,
   sharedIcosahedron,
@@ -62,16 +63,17 @@ function LiveGradientField({ study, stops, readResponse, brightnessOf, onContext
       mesh.geometry.userData.prepared = true;
       shareCorners(mesh.geometry);
     }
+    const fold = gradientFold(study, eased);
     uniforms.uTime.value = study.uSpeed > 0 ? phaseRef.current / study.uSpeed : 0;
-    uniforms.uNoiseStrength.value = eased.uStrength;
-    uniforms.uNoiseDensity.value = eased.uDensity;
+    uniforms.uNoiseStrength.value = fold.strength;
+    uniforms.uNoiseDensity.value = fold.density;
     // The colours live in the compiled program only. A new palette brings a new material: build it
     // now, so its first frame does not show the unscaled colours.
     if (!gl.properties.get(mesh.material).uniforms) gl.compile(scene, camera);
     const compiled = gl.properties.get(mesh.material).uniforms;
     if (compiled?.uC1r) {
       const exposure = gradientExposure(study, brightnessOf(study.brightness));
-      gradientShaderColors(study, stops, eased.uStrength, exposure).forEach((color, stop) => {
+      gradientShaderColors(study, stops, fold.strength, exposure).forEach((color, stop) => {
         ["r", "g", "b"].forEach((channel, index) => { compiled[`uC${stop + 1}${channel}`].value = color[index]; });
       });
     }

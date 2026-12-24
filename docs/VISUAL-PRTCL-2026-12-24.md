@@ -42,6 +42,5 @@ throttle both hold 60 frames/s, before and after.
 - Nothing here was measured or seen on the car.
 - Fractal's folds still approach white on a beat, less than before.
 - PRTCL does not receive LIGHT/DARK: LIGHT changes the chrome only. A pale ground would be a new visual direction.
-- The picker thumbnail still shows the old look.
 
 `qa/scripted-field.mjs` captures, films and times both revisions on one scripted road; `--root` points it at another checkout.

@@ -53,17 +53,17 @@ compare within this table only. GPU ms/frame, medians:
 
 Clearing cannot be faster than not clearing: the gap between those two columns is the noise, and the cost is below it.
 
-## Left for the owner
+## Owner's choice, December 24
 
-Two options alter registered geometry or motion, so they are only on the branch `visual-gradient-options`:
+The owner kept every new version from the before/after page.
 
-- Silk breaks into spikes and stripes at speed and under braking. Levelling the added strength at 1.1 keeps it a fold,
-  and measures clearly cheaper.
-- Orchard's mesh is one segment wide and hatches faintly. 1,024 rows instead of 192 remove it, for about 0.05 ms more;
-  that is above the original cost. Without it, more grain hides most of the hatching.
+- **Silk, second version: in.** The road, the beat and the brake still open the fold, but the added strength levels off at 1.1,
+  so it no longer breaks into spikes and stripes. It also measures clearly cheaper (the Option column above).
+- **Orchard, finer mesh: not taken.** 1,024 rows instead of 192 remove a faint hatching for about 0.05 ms more, above the
+  original cost. Grain hides most of it.
 
 ## Not proven
 
 - Nothing here was measured or seen on the car, including half-float targets on its GPU.
 - Upstream normals ignore the displacement, so folds cannot catch directional light. Only upstream can fix that.
-- LIGHT changes the chrome only. The picker thumbnails still show the old look.
+- LIGHT changes the chrome only.

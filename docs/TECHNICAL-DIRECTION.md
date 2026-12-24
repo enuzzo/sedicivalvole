@@ -585,9 +585,11 @@ Its display heading is continuously unwrapped before the CSS transition so a
 zero-opacity rendered line probe keeps road lookup inside the existing vector
 tile pipeline without adding visible map geometry or a network service.
 The same owned style exposes two normalized paint profiles. `palette` derives
-the basemap from the selected product theme. `standard` supplies dark semantic
+the basemap from the selected product theme. `standard` supplies semantic
 expressions for OpenMapTiles land-cover, land-use and transportation classes,
-plus blue water and warm height-interpolated buildings. A paint-only update
+plus blue water and warm height-interpolated buildings. Since December 24, 2026
+both profiles follow LIGHT and DARK, with one lightness order in every palette
+([Atlas](VISUAL-ATLAS-2026-12-24.md)). A paint-only update
 changes those layers without `setStyle`, source replacement, renderer teardown,
 camera reset, or route loss. Product accent/secondary channels continue to own
 the trip line, marker, Navigator Plaque and Drive Lab in both profiles.

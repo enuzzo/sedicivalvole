@@ -1,8 +1,8 @@
 /**
  * What the public GRADIENT adds between the registered studies and the pinned
- * renderer: which colours the shader receives, and how quickly each value follows
- * the road and the music. The studies, their geometry and the extent of their
- * response keep the registered numbers.
+ * renderer: which colours the shader receives, how far Silk may unfold, and how
+ * quickly each value follows the road and the music. The studies themselves and
+ * the LAB keep their registered numbers.
  */
 const clamp = (value, minimum = 0, maximum = 1) => Math.min(maximum, Math.max(minimum, value));
 
@@ -62,6 +62,20 @@ export function gradientShaderColors(study, stops, strength, exposure = 1) {
 /** Light the cosmic shader so its resting frame sits just below the screen's white. */
 export function gradientExposure(study, restingBrightness) {
   return study.type === "sphere" ? 0.9 / (0.2 + restingBrightness * 0.8) : 1;
+}
+
+/**
+ * Silk is a unit sphere: a displacement beyond its own radius turns the fold into
+ * spikes. The road, the beat and the brake still open it, along a curve that
+ * levels off while the form is legible. The planes keep the registered response.
+ */
+export function gradientFold(study, response) {
+  if (study.type !== "sphere") return { strength: response.uStrength, density: response.uDensity };
+  const level = (value, room) => room * (1 - Math.exp(-Math.max(0, value) / (room * 2.4)));
+  return {
+    strength: study.uStrength + level(response.uStrength - study.uStrength, 1.1),
+    density: study.uDensity + level(response.uDensity - study.uDensity, 0.3),
+  };
 }
 
 const ATTACK_SECONDS = 0.05;
