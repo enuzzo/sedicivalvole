@@ -11,9 +11,10 @@ the [DEPLOY release table](DEPLOY.md#release-table).
 ## Live release
 
 - Canonical [https://sedicivalvole.app/](https://sedicivalvole.app/): the last
-  recorded publication is **20261224-1030.7b311ba** (December 24: the fixes of the
-  [hostile review](HOSTILE-REVIEW-2026-12-24.md), after Veduta's Anime redraw and FRACTURE's
-  band the day before), with its checks in [DEPLOY](DEPLOY.md#hostile-review-fixes--2026-12-24). The
+  recorded publication is **20261224-1416.de3e081** (December 24: BASALT 12 and every other
+  visual refined except Veduta, after the [hostile review](HOSTILE-REVIEW-2026-12-24.md) fixes
+  the same morning), with its checks in [DEPLOY](DEPLOY.md#basalt-and-refined-visuals--2026-12-24).
+  None of the new visuals has been seen in the car. The
   Veduta real-car trial of October 23 remains part of it.
 - **In the repository, not in the app:** the first three climbs of FRACTURE, and
   NIGHTCAST and LOWTIDE, waiting for the owner's choice. The jungle FRACTURE that was
@@ -22,7 +23,8 @@ the [DEPLOY release table](DEPLOY.md#release-table).
 - Rollback: `scripts/rollback-release.sh <tag-or-commit> [--publish]`, with the
   source tags `pre-night-instrument-20260924`, `pre-structural-20260924` and
   `pre-engine-20260924`, `pre-revamp-20261222` at prior live `722ae72`,
-  `pre-band-20261223` at prior live `c1b8b93`, plus
+  `pre-band-20261223` at prior live `c1b8b93`,
+  `pre-visuals-20261224` at prior live `7b311ba`, plus
   `pre-veduta-20261023` at prior live `2928503`
   and `pre-veduta-loading-20261023` at `4969ee2`
   ([DEPLOY / Rollback](DEPLOY.md#rollback)).

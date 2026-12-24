@@ -119,6 +119,7 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 | Date | Record | Build |
 | --- | --- | --- |
+| 2026-12-24 14:22 | [BASALT and refined visuals](#basalt-and-refined-visuals--2026-12-24) | `20261224-1416.de3e081` |
 | 2026-12-24 10:38 | [Hostile review fixes](#hostile-review-fixes--2026-12-24) | `20261224-1030.7b311ba` |
 | 2026-12-23 23:42 | [Veduta Anime redrawn](#veduta-anime-redrawn--2026-12-23) | `20261223-2337.4dbd5e4` |
 | 2026-12-23 20:27 | [FRACTURE becomes a band](#fracture-becomes-a-band--2026-12-23) | `20261223-2018.3ec1f3d` |
@@ -348,6 +349,34 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 Earlier records, from [Night Instrument interface](archive/DEPLOY-HISTORY-2026-09-24.md#night-instrument-interface--2026-09-24)
 back, are kept verbatim in the archive.
+
+### BASALT and refined visuals — 2026-12-24
+
+Canonical `20261224-1416.de3e081`, VERSION `0.0.0`, published from `main` after the owner kept every new version on a
+before/after page: BASALT 12, and Aperture, Meridian, Vertigo, Drivey, PRTCL, Gradient, Atlas and Air Atlas refined. One
+record per visual in `docs/VISUAL-*-2026-12-24.md`.
+
+**Gates.** Built with `SEDICIVALVOLE_NO_LOCAL_ENV=1`. The whole suite passes, 1,357 of 1,357; visual 16/16 after six
+intended baselines (new previews, the BASALT tile, the intro's random track); package identity 844; dependency credits 189;
+repository hygiene and secrets clean. Text fit 14/14, repeated on this exact build right after publication.
+
+**Publication.** The first read-only preflight failed closed: ten redrawn previews had kept their published names. They now
+end in `-2.webp`, because a changed file at an old address stays in caches, and the gate admits both generations by exact
+hash. The corrected preflight passes. Preserve-existing publication uploaded 62 files / 7,109,728 bytes, reused 822 static
+files and all 29 recordings, and reported `ROOT_UPLOAD_ONLY`. Postflight reports `remote_writes=NONE`.
+
+**Canonical checks.** Bare and cache-busted roots are HTTP 200, proxy MISS, identical, with the build marker. Main JS/CSS and
+all new previews match local SHA-256; `/lab/` answers 200. From a simulated position, with mail, reports and analytics
+blocked, ten visuals draw; two Soundtrack tracks play 22 s each; Air Atlas receives aircraft. Drivey's page arrives at its
+versioned address with the right bytes, also through the session cache on a second visit: the gap of the previous release is
+closed. Atlas showed `OSM retrying` with one 502 in the console, consistent with the external Overpass service; its Wikipedia
+places loaded.
+
+**Known gap.** The proxy still serves the previous `session-cache.js` at its bare address (`x-proxy-cache: HIT`); the uploaded
+file is right, as a cache-busted request shows. Until that copy expires, the old worker only misses one early copy of
+Drivey's page; Drivey itself loads correctly with it.
+
+Rollback tag `pre-visuals-20261224` → `7b311ba`. Nothing was tried in the car; Mac timings say nothing about its GPU.
 
 ### Hostile review fixes — 2026-12-24
 
