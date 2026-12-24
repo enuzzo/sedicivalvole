@@ -42,7 +42,8 @@ import {
   atlasMapPixelRatio,
   atlasRoadNameFromFeatures,
   atlasTravelFeature,
-  atlasVehicleFeature,
+  atlasLeadPixels,
+  easeAtlasValue,
   createLatestAtlasRequestGate,
   cycleAtlasHistoryRange,
   createAtlasStyle,
@@ -581,7 +582,7 @@ test("Atlas grants touch and desktop exploration for six seconds, then returns t
   );
   assert.match(styles, /\.app\[data-environment="atlas"\]\.controls-awake \.experience \.control-layer,[\s\S]*?pointer-events: auto;/);
   assert.match(atlasSource, /atlasManualCameraShouldReturn\(manual\.lastInteractionAt, now\)/);
-  assert.match(atlasSource, /if \(cameraStep\) \{[\s\S]*?map\.jumpTo\(cameraStep\);[\s\S]*?map\.redraw\(\)/);
+  assert.match(atlasSource, /if \(cameraStep \|\| lead !== preferences\.lead\) \{[\s\S]*?map\.jumpTo\(\{ \.\.\.cameraStep, padding[\s\S]*?map\.redraw\(\)/);
 });
 
 test("Atlas keeps a bounded complete-session route with one pulsing vehicle point", () => {
@@ -608,15 +609,12 @@ test("Atlas keeps a bounded complete-session route with one pulsing vehicle poin
   });
   assert.ok(compacted.length <= 4);
   assert.equal(ATLAS_TRAVEL_POINT_LIMIT, 4096);
-  const vehicle = atlasVehicleFeature(second, 0.5, 0.18).features[0];
-  assert.deepEqual(vehicle.geometry.coordinates, [second.longitude, second.latitude]);
-  assert.deepEqual(vehicle.properties, { pulse: 0.5, rippleOpacity: 0.18 });
-  assert.equal(atlasVehicleFeature(null).features.length, 0);
   assert.match(atlasSource, /travelPointsRef = useRef\(\[\]\)/);
   assert.match(atlasSource, /travelPointsRef\.current = \[\];/);
   assert.doesNotMatch(atlasSource, /\["line-progress"\]/);
-  assert.match(atlasSource, /\(now % 1000\) \/ 1000/);
-  assert.match(atlasSource, /atlasVehicleFeature\([\s\S]*?point,[\s\S]*?phase/);
+  // The vehicle is a page element moved every frame; only the head of its route is map data.
+  assert.match(atlasSource, /vehicle\.setLngLat\(\[point\.longitude, point\.latitude\]\)/);
+  assert.match(atlasSource, /getSource\("atlasTravelHead"\)\?\.setData\(atlasTravelFeature\(last \? \[last, point\] : \[\]\)\)/);
   assert.doesNotMatch(appSource, /travelPointsRef|atlasTravelFeature/);
 });
 
@@ -630,7 +628,8 @@ test("Atlas bounds map density and consolidates marker animation work", () => {
   assert.match(atlasSource, /pixelRatio: atlasMapPixelRatio\(window\.devicePixelRatio\)/);
   assert.match(atlasSource, /renderWorldCopies: false/);
   assert.match(atlasSource, /cancelPendingTileRequestsWhileZooming: true/);
-  assert.doesNotMatch(atlasSource, /setPaintProperty\("atlas-vehicle-ripple", "circle-radius"/);
+  // A vehicle in map data would repaint a parked map eight times a second.
+  assert.doesNotMatch(atlasSource, /atlas-vehicle-(ripple|dot)|atlasVehicle"/);
   assert.match(atlasSource, /ATLAS_MARKER_UPDATE_INTERVAL_MS/);
 });
 
@@ -655,7 +654,7 @@ test("every shared palette gets map-specific road and label contrast", () => {
     assert.ok(atlasContrastRatio(colors.accent, colors.background) >= 2.8, `${theme.id} pulse`);
   }
   assert.doesNotMatch(atlasSource, /mapRef\.current\?\.loaded\(\).*recolourStyle/);
-  assert.match(atlasSource, /recolourStyle\(mapRef\.current, theme\.palette, effect, mapAppearance\)/);
+  assert.match(atlasSource, /recolourStyle\(mapRef\.current, theme\.palette, effect, mapAppearance, appearance\)/);
 });
 
 test("Atlas standard map colors are semantic, reversible and keep trip state in the product palette", () => {
@@ -681,6 +680,43 @@ test("Atlas standard map colors are semantic, reversible and keep trip state in 
   const style = createAtlasStyle(palette, "standard");
   assert.deepEqual(style.layers.find((layer) => layer.id === "atlas-roads").paint["line-color"], standardPaint.road);
   assert.equal(style.layers.find((layer) => layer.id === "atlas-water").paint["fill-color"], standardPaint.water);
+});
+
+test("Atlas keeps one map hierarchy in every palette, by day and by night", async () => {
+  const { atlasCartography, channelsToOklch } = await import("../src/environments/atlas/atlas-cartography.js");
+  const channels = (css) => css.startsWith("#")
+    ? [1, 3, 5].map((at) => parseInt(css.slice(at, at + 2), 16) / 255)
+    : css.match(/\d+/g).map((value) => Number(value) / 255);
+  for (const theme of FLUX_THEMES) for (const natural of [true, false]) for (const scheme of ["light", "dark"]) {
+    const name = `${theme.id} ${natural ? "natural" : "palette"} ${scheme}`;
+    const colors = atlasCartography(theme.palette, natural, scheme);
+    const ratio = (first, second) => atlasContrastRatio(channels(first), channels(second));
+    const lightness = (key) => channelsToOklch(channels(colors[key]))[0];
+    const step = (first, second) => Math.abs(lightness(first) - lightness(second));
+    assert.ok(ratio(colors.label, colors.ground) >= 7, `${name}: town names`);
+    assert.ok(ratio(colors.labelMinor, colors.built) >= 4.5, `${name}: small names over built area`);
+    assert.ok(ratio(colors.moving, colors.ground) >= 2.8, `${name}: the vehicle on the ground`);
+    assert.ok(step("ground", "built") >= 0.035, `${name}: built area stands off the ground`);
+    assert.ok(step("ground", "water") >= 0.09, `${name}: water stands off the ground`);
+    assert.ok(step("motorway", "ground") > step("primary", "ground"), `${name}: motorways lead`);
+    assert.ok(step("ground", "farmland") <= 0.03, `${name}: fields stay quiet`);
+    const hue = channelsToOklch(channels(colors.water))[2] * 180 / Math.PI;
+    assert.ok((hue + 360) % 360 > 190 && (hue + 360) % 360 < 310, `${name}: water reads as water (${hue})`);
+    assert.equal(scheme === "dark", lightness("ground") < 0.4, `${name}: follows the app`);
+  }
+  // Without a scheme the report keeps its day map and Fly With its dark palette.
+  assert.equal(atlasMapPaint(FLUX_THEMES[0].palette, "standard").scheme, "light");
+  assert.equal(atlasMapPaint(FLUX_THEMES[0].palette, "palette").scheme, "dark");
+});
+
+test("Atlas looks further ahead with speed, heading up only, at any frame rate", () => {
+  assert.equal(atlasLeadPixels(130, 600, true), 0);
+  assert.equal(atlasLeadPixels(130, undefined), 0);
+  assert.ok(atlasLeadPixels(40, 600) > atlasLeadPixels(0, 600));
+  assert.ok(atlasLeadPixels(130, 600) <= 84.1);
+  assert.equal(atlasLeadPixels(130, 600), atlasLeadPixels(90, 600));
+  const run = (frames) => Array.from({ length: frames }).reduce((value) => easeAtlasValue(value, 80, 1000 / frames, 700), 0);
+  assert.ok(Math.abs(run(20) - run(60)) < 1e-9);
 });
 
 test("Atlas exposes a persistent map-only color control without rebuilding MapLibre", () => {
@@ -763,10 +799,11 @@ test("Atlas owns a minimal palette-driven OpenFreeMap style with mandatory attri
   assert.match(style.sources.openfreemap.attribution, /OpenStreetMap/);
   assert.ok(style.layers.some((layer) => layer.type === "fill-extrusion"));
   assert.ok(style.layers.some((layer) => layer.id === "atlas-travel-route"));
-  assert.ok(style.layers.some((layer) => layer.id === "atlas-vehicle-ripple"));
-  assert.ok(style.layers.some((layer) => layer.id === "atlas-vehicle-dot"));
+  assert.ok(style.layers.some((layer) => layer.id === "atlas-travel-head"));
   const placeLabels = style.layers.find((layer) => layer.id === "atlas-place-labels");
-  assert.deepEqual(placeLabels.layout["text-size"], ["interpolate", ["linear"], ["zoom"], 8, 14, 16, 16]);
+  // Towns lead by size now; no name at any zoom falls under the 14 px floor.
+  const sizes = JSON.stringify(placeLabels.layout["text-size"].slice(4).filter((_, index) => index % 2 === 0)).match(/\d+/g).map(Number);
+  assert.ok(sizes.length >= 12 && Math.min(...sizes) >= 14 && Math.max(...sizes) <= 28, String(sizes));
   assert.equal(style.layers.some((layer) => layer.type === "raster"), false);
   assert.match(atlasSource, /AttributionControl\(\{ compact: false \}\)/);
   assert.match(styles, /\.atlas-field \.maplibregl-ctrl-attrib \{[^}]*font-size: var\(--type-meta\);[^}]*opacity: \.68;/);
