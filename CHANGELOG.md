@@ -1295,3 +1295,17 @@ No dated releases exist yet.
 - 2026-12-23 23:25 `[f010c4c]`: Veduta is lighter and sharper for the car's integrated GPU. Vertices per frame fall from 4.6 to 2.8 million by day and 2.9 at night, and resolution now follows the frames really drawn, from 1.0 up to the display's own ratio. Not yet confirmed in the car.
 
 - 2026-12-23 23:42 `[4dbd5e4]` `build 20261223-2337.4dbd5e4`: Published the Anime redraw and Veduta's work for the car's GPU. 49 files / 6,917,650 bytes uploaded; canonical files match the local build; Anime draws live by day and night. Rollback tag `pre-anime-20261223` → `ed496fc`. Still open: everything in the car.
+
+- 2026-12-24 01:08 `[cded1d7]` `[daf9751]` `[426cbc5]` `[10ff86a]` `[82f0216]` `[0b1a77a]` `[8393ddc]` `[8a0dc31]` `[70a0ddb]`: The app survives a hostile drive. Details in the [hostile review](docs/HOSTILE-REVIEW-2026-12-24.md). Not published.
+  - **Signal.** After a long dead zone Soundtrack, Atlas, Air Atlas and Veduta come back by themselves, although the car's browser never says it was offline. A panel opened without signal offers a retry instead of ending the drive.
+  - **Sound.** START asks for location even when the audio device does not answer. Play the Road and Engine return after the system takes the audio; an explicit pause stays.
+  - **Picture.** A graphics context that never returns no longer leaves five visuals black. Leaving Veduta closes its worker and listeners.
+  - **Server.** A provider's error page is no longer served as music, nor JSON added to a track already started.
+
+- 2026-12-24 01:20 `[eca1ecd]` `[b00937a]`: Veduta's lake has no more curved edge at fixed distances, and its quality ladder helps a display that is late on every frame. Not published.
+
+- 2026-12-24 01:46 `[0f98771]` `[d9504f6]`: FRACTURE's instruments are computed once per drive instead of twice, and Atlas matches nearby places in 0.05 ms instead of 2.7. No sound or look changed. Not published.
+
+- 2026-12-24 01:40 `[825b05a]` `[6a05985]`: `npm test` runs its groups side by side and reports all of them; `radar-home-trail.test.mjs` now runs; text fit no longer loads analytics. New `qa/attack.mjs`: a scripted car, network and passenger against the running app.
+
+- 2026-12-24 02:00 `[e5e0c2c]`: Drivey starts in a browser that refuses storage: our host page lends it a temporary one, upstream files unchanged. Not published.
