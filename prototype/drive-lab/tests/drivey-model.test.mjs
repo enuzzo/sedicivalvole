@@ -471,3 +471,16 @@ test("licence evidence preserves both the GPL grant and the older conflicting he
   assert.match(dependencyLicences, /expr-eval 2\.0\.2/);
   assert.match(dependencyLicences, /Hundred Rabbits Themes/);
 });
+
+test("Drivey's frame starts in a browser that refuses storage", async () => {
+  const { runInNewContext } = await import("node:vm"), { readFile: load } = await import("node:fs/promises");
+  const page = await load(new URL("../public/third-party/drivey/sedicivalvole.html", import.meta.url), "utf8");
+  const before = page.slice(0, page.indexOf('src="./lib/theme.js"')), script = /<script>([\s\S]*?)<\/script>/.exec(before)?.[1] ?? "";
+  const window = {}; Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new Error("refused"); } });
+  runInNewContext(script, { window, Map, Object, String });
+  window.localStorage.setItem("theme", 5);
+  assert.equal(window.localStorage.getItem("theme"), "5"); window.localStorage.removeItem("theme");
+  assert.equal(window.localStorage.getItem("theme"), null);
+  const own = {}, kept = { localStorage: own }; runInNewContext(script, { window: kept, Map, Object, String });
+  assert.equal(kept.localStorage, own, "a working storage is left alone");
+});

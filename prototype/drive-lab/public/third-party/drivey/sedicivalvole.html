@@ -20,6 +20,16 @@
     </style>
   </head>
   <body>
+    <script>
+      // A browser may refuse storage (blocked cookies, private window). Drivey reads its theme from it while loading and
+      // would never start, so the unchanged upstream files get a storage that lasts as long as this frame.
+      try { void window.localStorage; } catch {
+        const kept = new Map();
+        Object.defineProperty(window, "localStorage", { configurable: true, value: {
+          getItem: (key) => kept.get(String(key)) ?? null, setItem: (key, value) => { kept.set(String(key), String(value)); }, removeItem: (key) => { kept.delete(String(key)); },
+        } });
+      }
+    </script>
     <script src="./lib/theme.js"></script>
     <script type="module">
       import Drivey from "./js/Drivey.js";
