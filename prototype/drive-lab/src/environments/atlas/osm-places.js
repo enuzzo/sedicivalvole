@@ -22,15 +22,23 @@ export function normalizeOsmPlaces(features, origin, language = 'en') {
 }
 
 export function combineAtlasPlaces(wikipedia, osm) {
-  const result = wikipedia.map(p => ({ ...p, source: 'Wikipedia' }));
+  // This runs twice a second while driving: each title is lowered once and compared only with its namesakes.
+  const result = [], named = new Map();
+  const add = place => { const name = String(place.title).toLocaleLowerCase(); if (named.has(name)) named.get(name).push(place); else named.set(name, [place]); result.push(place); };
+  for (const page of wikipedia) add({ ...page, source: 'Wikipedia' });
   for (const place of osm) {
-    if (result.some(p => p.title.toLocaleLowerCase() === place.title.toLocaleLowerCase() && (discoverDistanceMetres(p, place) ?? Infinity) < 100)) continue;
-    result.push(place);
+    if (named.get(String(place.title).toLocaleLowerCase())?.some(p => (discoverDistanceMetres(p, place) ?? Infinity) < 100)) continue;
+    add(place);
   }
   // Alternate providers before collision filtering so Wikipedia cannot monopolize pins.
   const wiki = result.filter(p => p.source === 'Wikipedia');
   const other = result.filter(p => p.source !== 'Wikipedia');
   return Array.from({ length: Math.max(wiki.length, other.length) }, (_, i) => [other[i], wiki[i]]).flat().filter(Boolean);
+}
+
+/** Keeps the list on display when a new reading found the same places in the same order: nothing to draw again. */
+export function samePlacesOr(previous, next) {
+  return previous.length === next.length && previous.every((place, i) => place.id === next[i].id) ? previous : next;
 }
 
 export function nearbyOsmUrl(position) {

@@ -30,7 +30,7 @@ function prepare({ warp, preferences, appearance, gps }) {
     window.requestAnimationFrame = callback => frame(() => callback(performance.now()));
   }
   // What the page keeps alive, by owner. Contexts are counted while they are not lost and still referenced.
-  const alive = window.qaAlive = { intervals: new Set(), gl: {}, contexts: [], workers: 0, workerNames: {}, errors: [], frames: 0 };
+  const alive = window.qaAlive = { intervals: new Set(), gl: {}, contexts: [], workers: 0, workersMade: {}, workerNames: {}, errors: [], frames: 0 };
   const setI = window.setInterval, clearI = window.clearInterval;
   window.setInterval = (...args) => { const id = setI(...args); alive.intervals.add(id); return id; };
   window.clearInterval = id => { alive.intervals.delete(id); clearI(id); };
@@ -47,6 +47,20 @@ function prepare({ warp, preferences, appearance, gps }) {
   }
   const NativeContext = window.AudioContext; alive.sound = [];
   window.AudioContext = class extends NativeContext { constructor(...args) { super(...args); alive.sound.push(this); } };
+  // An ear on the output itself: loudest sample and mean level since the last question.
+  const connect = AudioNode.prototype.connect;
+  const ears = new WeakMap(); alive.ear = { peak: 0, power: 0, reads: 0 };
+  AudioNode.prototype.connect = function (target, ...args) {
+    if (target instanceof AudioDestinationNode) {
+      let ear = ears.get(this.context);
+      if (!ear) {
+        ear = this.context.createAnalyser(); const data = new Float32Array(ear.fftSize = 32768); ears.set(this.context, ear);
+        setI(() => { ear.getFloatTimeDomainData(data); let sum = 0; for (const value of data) { sum += value * value; if (Math.abs(value) > alive.ear.peak) alive.ear.peak = Math.abs(value); } alive.ear.power += sum / data.length; alive.ear.reads++; }, 400);
+      }
+      connect.call(this, ear);
+    }
+    return connect.call(this, target, ...args);
+  };
   const play = HTMLMediaElement.prototype.play; alive.media = [];
   HTMLMediaElement.prototype.play = function () { if (!alive.media.some(ref => ref.deref() === this)) alive.media.push(new WeakRef(this)); return play.call(this); };
   // Iframe visuals report to the page that owns them. The frame's own timestamp tells frames apart.
@@ -55,7 +69,8 @@ function prepare({ warp, preferences, appearance, gps }) {
     const draw = GL?.prototype[name]; if (draw) GL.prototype[name] = function (...args) { const at = document.timeline.currentTime; if (at !== drawnAt && !this.isContextLost()) { drawnAt = at; owner.frames++; } return draw.apply(this, args); };
   }
   const NativeWorker = window.Worker;
-  window.Worker = class extends NativeWorker { constructor(...args) { super(...args); alive.workers++; this.qaName = String(args[0]).split('/').at(-1).split('?')[0]; alive.workerNames[this.qaName] = (alive.workerNames[this.qaName] ?? 0) + 1; } terminate() { if (!this.qaGone) { this.qaGone = true; alive.workers--; alive.workerNames[this.qaName]--; } super.terminate(); } };
+  const saboteur = { dead: 'throw new Error("qa: no worker")', hung: 'setInterval(() => {}, 1000)', half: 'let n=0; const p=self.postMessage.bind(self); self.postMessage=(...a)=>{ if(n++<3) p(...a); else throw new Error("qa: died half way"); }; import(URL);' };
+  window.Worker = class extends NativeWorker { constructor(url, ...rest) { const script = /bake/.test(String(url)) && saboteur[window.qaBand], args = [url, ...rest]; super(script ? URL.createObjectURL(new Blob([script.replace('URL', JSON.stringify(new URL(url, location.href).href))], { type: 'text/javascript' })) : url, ...rest); alive.workers++; this.qaName = String(args[0]).split('/').at(-1).split('?')[0]; alive.workerNames[this.qaName] = (alive.workerNames[this.qaName] ?? 0) + 1; alive.workersMade[this.qaName] = (alive.workersMade[this.qaName] ?? 0) + 1; } terminate() { if (!this.qaGone) { this.qaGone = true; alive.workers--; alive.workerNames[this.qaName]--; } super.terminate(); } };
   addEventListener('error', event => alive.errors.push(String(event.message)));
   addEventListener('unhandledrejection', event => alive.errors.push(`unhandled: ${event.reason?.message ?? event.reason}`));
 
@@ -99,6 +114,8 @@ async function soundtrack(page, network = { up: true }) {
   await page.route('**/*', route => network.up ? route.fallback() : route.abort('internetdisconnected'));
   return network;
 }
+/** What left the loudspeakers over `ms`: peak (1 clips) and mean level in dB. */
+const heard = async (page, ms) => { await page.evaluate(() => { const e = window.qaAlive.ear; if (e) e.peak = e.power = e.reads = 0; }); await page.waitForTimeout(ms); return page.evaluate(() => { const e = window.qaAlive.ear; return e?.reads ? { peak: Math.round(e.peak * 1000) / 1000, level: Math.round(100 * Math.log10(e.power / e.reads + 1e-12)) / 10 } : null; }); };
 const playing = async page => { const at = () => page.evaluate(() => window.qaAlive.media.map(ref => ref.deref()).filter(item => item && !item.paused).map(item => item.currentTime)); const before = await at(); await page.waitForTimeout(700); const after = await at(); return after.some((time, i) => time !== before[i]); };
 
 const REFUSED = ['**/api/send-diagnostic.php', '**/api/session-report.php', '**://*.googletagmanager.com/**', '**://*.google-analytics.com/**'];
@@ -106,7 +123,7 @@ let browser, server, base;
 
 async function open({ warp = 1, preferences, appearance = 'dark', gps, before, reduced = false, viewport = VIEWPORT, dpr = DPR } = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: dpr, colorScheme: appearance === 'auto' ? 'light' : appearance, reducedMotion: reduced ? 'reduce' : 'no-preference' });
-  const page = await context.newPage(); page.setDefaultTimeout(30000);
+  const page = await context.newPage(); page.setDefaultTimeout(60000);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   for (const pattern of REFUSED) await page.route(pattern, route => route.abort());
   await page.addInitScript(prepare, { warp, preferences, appearance, gps });
@@ -269,6 +286,27 @@ const ATTACKS = {
     await context.close();
     return { broken: !appAlive || !worksLater, appAlive, worksLater, errors: [...new Set(errors)] };
   },
+  /** The band is baked by a worker while the Intro is open: START at once, a slow worker, a dead one, mute meanwhile. */
+  async 'road-music'() {
+    const rows = {}, failed = [], run = async (name, { before, wait = 0, after }) => {
+      const { page, context, errors } = await open({ gps: { speed: 22 }, before, preferences: { 'sedicivalvole.preferences.v2': { genreId: 'fracture', musicMode: 'play-road' } } });
+      try {
+        if (wait) await page.waitForTimeout(wait);
+        await launch(page, { music: 'Play the Road' }); const at = Date.now();
+        const row = rows[name] = { first: await heard(page, 4000), ...await after?.(page) }; row.later = await heard(page, 6000); row.playing = await page.evaluate(() => document.querySelector('.footer-stack')?.innerText.replace(/\s+/g, ' ').slice(0, 140) ?? null); row.baked = await page.evaluate(() => Object.entries(window.qaAlive.workersMade).filter(([name]) => /bake/.test(name)).reduce((sum, [, n]) => sum + n, 0)); if (row.baked > (name === 'worker dead' ? 2 : 1)) failed.push([name, `the band was baked ${row.baked} times`]); row.seconds = Math.round((Date.now() - at) / 1000);
+        const own = errors.filter(message => !/^qa:/.test(message)); if (own.length) failed.push([name, ...new Set(own)]);
+        if (!(row.later?.level > -60)) failed.push([name, 'silent']); if (Math.max(row.first?.peak ?? 0, row.later?.peak ?? 0) > 1) failed.push([name, 'clips']);
+      } finally { await context.close(); }
+    };
+    const jobs = [
+      () => run('start at once', {}),
+      ...['dead', 'half', 'hung'].map(kind => () => run(`worker ${kind}`, { before: page => page.addInitScript(value => { window.qaBand = value; }, kind) })),
+      () => run('muted during the hand-over', { after: async page => { const mute = async () => { await page.keyboard.press('Tab'); await page.locator('.stop-button').press('Enter'); await page.waitForTimeout(900); }; await mute(); const muted = await heard(page, 3000); if (muted?.level > -70) failed.push(['mute', muted]); await mute(); return { muted }; } }),
+      () => run('full band, fast road', { wait: 16000, after: async page => { await car(page, { speed: 36 }); return { fast: await heard(page, 14000) }; } }),
+    ], lane = async () => { while (jobs.length) await jobs.shift()(); };
+    await Promise.all([lane(), lane()]);
+    return { broken: failed.length > 0, failed, rows };
+  },
   /** Veduta squeezed, rotated, moved to another display, restyled too fast and thrown across the map. */
   async 'veduta-abuse'() {
     const { page, context, errors, cdp } = await open({ gps: { speed: 20, latitude: 46.0037, longitude: 8.9511, heading: 20 } }), failed = [];
@@ -294,6 +332,32 @@ const ATTACKS = {
     for (const scheme of ['light', 'dark', 'light', 'dark']) { await page.emulateMedia({ colorScheme: scheme }); await page.waitForTimeout(6000); light.push(await brightness(`${light.length}-${scheme}`)); }
     await context.close();
     return { broken: errors.length > 0 || light[1] > light[0] * 0.7 || light[2] < light[1] * 1.4 || Math.abs(light[3] - light[1]) > 6, light, errors: [...new Set(errors)] };
+  },
+  /** Every visual on a processor `--throttle` (6) times slower: frames, long tasks, garbage and React commits a second. */
+  async pace() {
+    const rows = {}, seconds = Number(option('seconds', 8));
+    const session = await open({ gps: { speed: 25, turn: 2, latitude: 46.0037, longitude: 8.9511, heading: 20 }, before: page => page.addInitScript(() => {
+      window.qaCommits = 0; window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = { supportsFiber: true, renderers: new Map(), inject: () => 1, checkDCE() {}, onCommitFiberRoot() { window.qaCommits++; }, onCommitFiberUnmount() {}, onPostCommitFiberRoot() {} };
+    }) }), { page, context, errors, cdp } = session;
+    await launch(page, { visual: 'Aperture', music: option('music', 'Mute') });
+    for (const visual of (option('visual', '') || VISUALS.join(',')).split(',')) {
+      await choose(page, visual); await page.waitForTimeout(6000); await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(option('throttle', 6)) }); await page.waitForTimeout(1500);
+      rows[visual] = await page.evaluate(async ms => {
+        const long = [], gaps = [], watch = new PerformanceObserver(list => list.getEntries().forEach(entry => long.push(entry.duration))); watch.observe({ entryTypes: ['longtask'] });
+        const start = performance.now(), commits = window.qaCommits, drawn = window.qaAlive.frames; let last = start, heap = performance.memory.usedJSHeapSize, garbage = 0;
+        await new Promise(done => { const tick = () => { const now = performance.now(), used = performance.memory.usedJSHeapSize; gaps.push(now - last); last = now; if (used > heap) garbage += used - heap; heap = used; if (now - start < ms) requestAnimationFrame(tick); else done(); }; requestAnimationFrame(tick); });
+        watch.disconnect(); gaps.sort((a, b) => a - b); const time = (last - start) / 1000, round = value => Math.round(value * 10) / 10;
+        return { fps: round(gaps.length / time), glFps: round((window.qaAlive.frames - drawn) / time), median: round(gaps[gaps.length >> 1]), p95: round(gaps[Math.floor(gaps.length * 0.95)]), max: round(gaps.at(-1)), longTasks: long.length, longest: Math.round(Math.max(0, ...long)), garbageMBs: round(garbage / 1048576 / time), commits: round((window.qaCommits - commits) / time) };
+      }, seconds * 1000);
+      if (option('allocations', '')) {
+        await cdp.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }); await page.waitForTimeout(4000);
+        const { profile } = await cdp.send('HeapProfiler.stopSampling'), own = {}; const walk = node => { const f = node.callFrame, key = `${f.functionName || '?'} ${f.url.split('/').at(-1).split('?')[0]}:${f.lineNumber + 1}`; own[key] = (own[key] ?? 0) + node.selfSize; node.children.forEach(walk); }; walk(profile.head);
+        rows[visual].allocatesMBs = Object.entries(own).sort((x, y) => y[1] - x[1]).slice(0, 14).map(([key, bytes]) => `${Math.round(bytes / 4 / 1048576 * 100) / 100} ${key}`);
+      }
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); console.log(visual, JSON.stringify(rows[visual]));
+    }
+    await context.close();
+    return { broken: errors.length > 0, rows, errors: [...new Set(errors)] };
   },
   /** Each visual visited four times, always resting on the same one: what every visit leaves behind. */
   async 'visit-leaks'() {

@@ -1,5 +1,5 @@
 import { useOutsideDismiss } from "../../ui/use-outside-dismiss.js";
-import { normalizeOsmPlaces, combineAtlasPlaces, nearbyOsmUrl, normalizeNearbyOsm } from './osm-places.js';
+import { normalizeOsmPlaces, combineAtlasPlaces, samePlacesOr, nearbyOsmUrl, normalizeNearbyOsm } from './osm-places.js';
 import { createPlaceLoader } from './place-loader.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { discoverDistanceMetres, formatDiscoverDistance, discoverPreferredLanguage, discoverWikipediaUrl, normalizeDiscoverPages } from '../../discover/discover-model.js';
@@ -45,7 +45,7 @@ export default function AtlasPlaces({ map, position, onReadMore, demo = false })
     const read = () => {
       timer = null;
       if (document.visibilityState === 'hidden' || !map.getSource('openfreemap')) return;
-      try { setOsmPlaces(normalizeOsmPlaces(map.querySourceFeatures('openfreemap', { sourceLayer: 'poi' }), latest.current, language)); } catch { /* The next source event retries while the style is loading. */ }
+      try { const found = normalizeOsmPlaces(map.querySourceFeatures('openfreemap', { sourceLayer: 'poi' }), latest.current, language); setOsmPlaces(previous => samePlacesOr(previous, found)); } catch { /* The next source event retries while the style is loading. */ }
     };
     const schedule = () => { if (timer == null) timer = setTimeout(read, 500); };
     schedule();map.on('sourcedata', schedule);map.on('moveend', schedule);

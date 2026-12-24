@@ -851,3 +851,20 @@ test("Atlas, Air Atlas and Fly With maps avoid per-frame symbol placement", () =
     assert.match(source, /fadeDuration: ?100,/, file);
   }
 });
+
+test('Atlas combines crowded places without lowering each title again for every pair', async () => {
+  const { combineAtlasPlaces, samePlacesOr } = await import('../src/environments/atlas/osm-places.js');
+  let lowered = 0;
+  const native = String.prototype.toLocaleLowerCase; String.prototype.toLocaleLowerCase = function () { lowered++; return native.call(this); };
+  try {
+    const osm = Array.from({ length: 160 }, (_, i) => ({ id: `osm:${i}`, title: `Place ${i % 100}`, latitude: 46 + (i % 100) * 0.001 + (i > 139 ? 0.01 : 0), longitude: 9, source: 'OpenStreetMap' }));
+    const wiki = [{ id: 1, title: 'PLACE 3', latitude: 46.003, longitude: 9 }];
+    const found = combineAtlasPlaces(wiki, osm);
+    // Places 100-139 repeat 0-39 on the same spot, 140-159 are namesakes a kilometre away, Place 3 is in Wikipedia.
+    assert.equal(found.length, 1 + 99 + 20);
+    assert.ok(lowered <= 2 * 161, `${lowered} lowered titles`);
+  } finally { String.prototype.toLocaleLowerCase = native; }
+  const before = [{ id: 'a' }, { id: 'b' }];
+  assert.equal(samePlacesOr(before, [{ id: 'a' }, { id: 'b' }]), before);
+  assert.notEqual(samePlacesOr(before, [{ id: 'b' }, { id: 'a' }]), before);
+});
