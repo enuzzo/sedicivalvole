@@ -211,3 +211,11 @@ test('painted houses keep the mapped footprint, their own seed and finite buffer
   assert.ok([...a.position, ...a.uv, ...a.color, ...a.detail].every(Number.isFinite));
   for (let i = 0; i < a.position.length; i += 3) assert.ok(a.position[i] > -2 && a.position[i] < 16 && a.position[i + 1] > -2 && a.position[i + 1] < 11 && a.position[i + 2] >= 100, 'eaves stay within two metres of the footprint');
 });
+
+test('leaving Veduta closes its own layers before the map: pinned MapLibre never does', () => {
+  const field = readFileSync(new URL('../src/environments/veduta/veduta-field.jsx', import.meta.url), 'utf8');
+  const cleanup = field.slice(field.indexOf('disposed = true; cancelAnimationFrame(frame); clearTimeout(timer)'));
+  const close = cleanup.indexOf('layer?.onRemove(map'), remove = cleanup.indexOf('map?.remove()');
+  assert.ok(close > 0 && close < remove);
+  assert.match(cleanup.slice(0, close), /\[finishLayer, sceneLayerRef\.current\]/);
+});

@@ -217,6 +217,7 @@ export function createVedutaFinish(readPreferences, readPoint, onError, atmosphe
       }
     },
     onRemove(owner, gl) {
+      if (disposed) return;
       disposed = true; for (const item of [texture, cloudTexture, grainTexture]) if (item) gl.deleteTexture(item);
       for (const item of Object.values(programs)) gl.deleteProgram(item.program); if (vao) gl.deleteVertexArray(vao);
     },

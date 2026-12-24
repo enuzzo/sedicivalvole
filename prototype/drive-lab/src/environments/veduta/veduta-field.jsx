@@ -66,7 +66,7 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
   useEffect(() => {
     if (!canStart || !host.current) { onRenderer('Veduta · waiting for GPS'); return undefined; }
     let disposed = false, failed = false, map, frame, timer, loadTimer, lastFrame = 0, lastUi = 0, lastPose = '';
-    let ready = false, terrain = false, failures = 0, tileFailure = false, stopWatching;
+    let ready = false, terrain = false, failures = 0, tileFailure = false, stopWatching, finishLayer;
     const failedTiles = createTileFailures(), quality = createVedutaQuality(window.devicePixelRatio);
     const lampsVisible = () => vedutaIsNight(displayed.current?.style);
     const fail = error => {
@@ -146,7 +146,7 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
           if (map.getLayer('veduta-illustration')) map.removeLayer('veduta-illustration');
           sceneLayerRef.current = layerFactory.current(); map.addLayer(sceneLayerRef.current); ready = true;
           if (map.getLayer('veduta-medium-finish')) map.removeLayer('veduta-medium-finish');
-          map.addLayer(createVedutaFinish(() => displayed.current, () => pointRef.current, fail, atmosphere));
+          finishLayer = createVedutaFinish(() => displayed.current, () => pointRef.current, fail, atmosphere); map.addLayer(finishLayer);
           clearTimeout(loadTimer); onRenderer('WebGL2 · Veduta');
         };
         map.on('style.load', mountLayer);
@@ -188,7 +188,13 @@ export default function VedutaField({ position, positionSamplesRef, gpsState, sp
     return () => {
       disposed = true; cancelAnimationFrame(frame); clearTimeout(timer); clearTimeout(loadTimer); resize?.disconnect();
       document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); window.removeEventListener('offline', wake); stopWatching?.();
-      map?.getCanvas().removeEventListener('webglcontextlost', fail); map?.remove(); mapRef.current = null; layerFactory.current = null; sceneLayerRef.current = null;
+      map?.getCanvas().removeEventListener('webglcontextlost', fail);
+      // Pinned MapLibre 6.7 does not call onRemove on custom layers when the map itself is removed: without this
+      // every visit kept its geometry worker, its listeners and the whole map behind them alive.
+      if (map) for (const layer of [finishLayer, sceneLayerRef.current]) {
+        try { layer?.onRemove(map, map.painter.context.gl); } catch { /* A lost context has nothing left to free. */ }
+      }
+      map?.remove(); mapRef.current = null; layerFactory.current = null; sceneLayerRef.current = null;
     };
   }, [canStart, retry, onRenderer, onFrame, onRuntimeError]);
 

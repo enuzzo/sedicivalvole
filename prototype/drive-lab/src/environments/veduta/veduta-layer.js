@@ -602,6 +602,7 @@ export function createVedutaLayer(maplibre, preferences, readPoint, onError, onS
       } catch (error) { onError(error); }
     },
     onRemove() {
+      if (disposed) return;
       disposed = true; epoch++; queue.dispose(); stopBaker(); jobContext = null; repaint.dispose(); document.removeEventListener('visibilitychange', visibility); map.off('sourcedata', requestScenery);
       disposeVedutaTree(scene,retainedMaterials); scene.clear(); retainedMaterials.forEach(value => value.dispose()); retainedMaterials.clear(); worldMaterials.clear(); renderer?.dispose();
     },

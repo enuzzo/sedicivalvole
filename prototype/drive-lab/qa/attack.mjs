@@ -30,7 +30,7 @@ function prepare({ warp, preferences, appearance, gps }) {
     window.requestAnimationFrame = callback => frame(() => callback(performance.now()));
   }
   // What the page keeps alive, by owner. Contexts are counted while they are not lost and still referenced.
-  const alive = window.qaAlive = { intervals: new Set(), gl: {}, contexts: [], audio: 0, workers: 0, errors: [], frames: 0 };
+  const alive = window.qaAlive = { intervals: new Set(), gl: {}, contexts: [], workers: 0, workerNames: {}, errors: [], frames: 0 };
   const setI = window.setInterval, clearI = window.clearInterval;
   window.setInterval = (...args) => { const id = setI(...args); alive.intervals.add(id); return id; };
   window.clearInterval = id => { alive.intervals.delete(id); clearI(id); };
@@ -48,14 +48,14 @@ function prepare({ warp, preferences, appearance, gps }) {
   const NativeContext = window.AudioContext; alive.sound = [];
   window.AudioContext = class extends NativeContext { constructor(...args) { super(...args); alive.sound.push(this); } };
   const play = HTMLMediaElement.prototype.play; alive.media = [];
-  HTMLMediaElement.prototype.play = function () { if (!alive.media.includes(this)) alive.media.push(this); return play.call(this); };
+  HTMLMediaElement.prototype.play = function () { if (!alive.media.some(ref => ref.deref() === this)) alive.media.push(new WeakRef(this)); return play.call(this); };
   // Iframe visuals report to the page that owns them. The frame's own timestamp tells frames apart.
   let drawnAt = null; const owner = (() => { try { return window.top.qaAlive ?? alive; } catch { return alive; } })();
   for (const GL of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
     const draw = GL?.prototype[name]; if (draw) GL.prototype[name] = function (...args) { const at = document.timeline.currentTime; if (at !== drawnAt && !this.isContextLost()) { drawnAt = at; owner.frames++; } return draw.apply(this, args); };
   }
   const NativeWorker = window.Worker;
-  window.Worker = class extends NativeWorker { constructor(...args) { super(...args); alive.workers++; } terminate() { alive.workers--; super.terminate(); } };
+  window.Worker = class extends NativeWorker { constructor(...args) { super(...args); alive.workers++; this.qaName = String(args[0]).split('/').at(-1).split('?')[0]; alive.workerNames[this.qaName] = (alive.workerNames[this.qaName] ?? 0) + 1; } terminate() { if (!this.qaGone) { this.qaGone = true; alive.workers--; alive.workerNames[this.qaName]--; } super.terminate(); } };
   addEventListener('error', event => alive.errors.push(String(event.message)));
   addEventListener('unhandledrejection', event => alive.errors.push(`unhandled: ${event.reason?.message ?? event.reason}`));
 
@@ -78,7 +78,8 @@ function prepare({ warp, preferences, appearance, gps }) {
     window.setTimeout(drive, car.every);
   };
   drive();
-  if (!sessionStorage.getItem('qa')) {
+  let stored = true; try { stored = Boolean(sessionStorage.getItem('qa')); void localStorage; } catch { /* An attack refuses storage. */ }
+  if (!stored) {
     sessionStorage.setItem('qa', '1');
     localStorage.setItem('sedicivalvole.appearance.v1', appearance);
     for (const [key, value] of Object.entries(preferences ?? {})) localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
@@ -98,7 +99,7 @@ async function soundtrack(page, network = { up: true }) {
   await page.route('**/*', route => network.up ? route.fallback() : route.abort('internetdisconnected'));
   return network;
 }
-const playing = async page => { const at = () => page.evaluate(() => window.qaAlive.media.filter(item => !item.paused).map(item => item.currentTime)); const before = await at(); await page.waitForTimeout(700); const after = await at(); return after.some((time, i) => time !== before[i]); };
+const playing = async page => { const at = () => page.evaluate(() => window.qaAlive.media.map(ref => ref.deref()).filter(item => item && !item.paused).map(item => item.currentTime)); const before = await at(); await page.waitForTimeout(700); const after = await at(); return after.some((time, i) => time !== before[i]); };
 
 const REFUSED = ['**/api/send-diagnostic.php', '**/api/session-report.php', '**://*.googletagmanager.com/**', '**://*.google-analytics.com/**'];
 let browser, server, base;
@@ -147,7 +148,7 @@ async function until(read, wanted, timeout = 10000) {
 async function counts({ page, cdp }) {
   await cdp.send('HeapProfiler.collectGarbage'); await cdp.send('HeapProfiler.collectGarbage');
   const { metrics } = await cdp.send('Performance.getMetrics'), metric = name => metrics.find(item => item.name === name)?.value ?? null;
-  const own = await page.evaluate(() => { const a = window.qaAlive; return { intervals: a.intervals.size, workers: a.workers, contexts: a.contexts.filter(ref => ref.deref() && !ref.deref().isContextLost()).length, gl: { ...a.gl } }; });
+  const own = await page.evaluate(() => { const a = window.qaAlive; return { media: a.media.filter(ref => ref.deref()).length, intervals: a.intervals.size, workers: a.workers, workerNames: { ...a.workerNames }, contexts: a.contexts.filter(ref => ref.deref() && !ref.deref().isContextLost()).length, gl: { ...a.gl } }; });
   return { heapMB: Math.round(metric('JSHeapUsedSize') / 1e5) / 10, audioNodes: metric('AudioHandlers'), nodes: metric('Nodes'), listeners: metric('JSEventListeners'), ...own };
 }
 
@@ -241,6 +242,20 @@ const ATTACKS = {
     }
     return { broken: ['road', 'soundtrack', 'engine'].some(name => rows[name].backMs === null || rows[name].errors.length) || !rows.pauseHeld || (rows.afterModes.label && rows.afterModes.state.includes('running')), ...rows };
   },
+  /** Everything the page saves, damaged in every way a crash, an old version or a full disk can leave it. */
+  async 'saved-nonsense'() {
+    const keys = ['preferences.v2', 'preferences.v1', 'veduta.v1', 'appearance.v1', 'diagnostics.v1', 'diagnostic-clock.v1', 'session-report.v1', 'session-report-recipient.v1', 'remote-pair.v1', 'cache-meta.v1'].map(key => `sedicivalvole.${key}`);
+    const inside = value => JSON.stringify(Object.fromEntries(['themeId', 'environmentId', 'genreId', 'driveySettings', 'prtclSettings', 'atlasMapAppearance', 'musicMode', 'soundtrackSelection', 'lastLaunchVisualId', 'launchSoundtrackMode', 'manualEffects', 'vehicleEffectsEnabled', 'muted', 'engineMuted', 'style', 'vehicle', 'color', 'night', 'dot', 'size', 'mode', 'automatic', 'activeMs', 'wallStartedAt', 'startedAt', 'pendingDeliveryId'].map(key => [key, value])));
+    const values = { cut: '{"themeId":"re', empty: '', nil: 'null', number: '4', text: '"x"', list: '[[],{}]', proto: '{"__proto__":{"muted":true},"constructor":1}', 'fields null': inside(null), 'fields list': inside([1]), 'fields object': inside({ toString: 1, kind: {}, id: [] }), 'fields text': inside('constructor'), 'fields number': inside(-1e308), huge: JSON.stringify({ themeId: 'x'.repeat(2e5) }) };
+    const failed = [], cases = [...Object.entries(values), ['storage refused', null], ['storage full', undefined]], one = async ([name, value]) => {
+      const { page, context, errors } = await open({ gps: { speed: 15 }, preferences: typeof value === 'string' ? Object.fromEntries(keys.map(key => [key, value])) : undefined,
+        before: page => page.addInitScript(kind => { if (kind === 'text') return; const no = () => { throw new DOMException('no', kind === 'object' ? 'SecurityError' : 'QuotaExceededError'); }; if (kind === 'object') Object.defineProperty(window, 'localStorage', { get: no }); else Storage.prototype.setItem = no; }, typeof value === 'string' ? 'text' : value === null ? 'object' : 'undefined') }).catch(error => ({ errors: [`never opened: ${error.message.slice(0, 160)}`] }));
+      if (page) { let step = 'start'; try { await page.locator('.cockpit-start').click(); await page.locator('.app.phase-running').waitFor(); for (const visual of ['Veduta', 'Drivey', 'PRTCL', 'Atlas']) { step = visual; await choose(page, visual); await page.waitForTimeout(500); if (await page.locator('.field-failure').count()) errors.push(`${visual} failed`); } } catch (error) { errors.push(`${step}: ${error.message.slice(0, 160)}`); } await context.close(); }
+      if (errors.length) failed.push({ name, errors: [...new Set(errors)] });
+    };
+    await Promise.all([0, 1, 2].map(async () => { for (let next = cases.shift(); next; next = cases.shift()) await one(next); }));
+    return { broken: failed.length > 0, failed };
+  },
   /** A panel opened in a tunnel: its code cannot be fetched. The drive must go on, and the panel must work later. */
   async 'panel-on-dead-network'() {
     const { page, context, errors } = await open({ gps: { speed: 20 } }); let down = true;
@@ -253,6 +268,20 @@ const ATTACKS = {
     if (appAlive) { await page.getByRole('button', { name: 'Try again' }).press('Enter', { timeout: 3000 }).catch(() => {}); worksLater = await page.locator('.stats-headlines').waitFor({ timeout: 6000 }).then(() => true, () => false); }
     await context.close();
     return { broken: !appAlive || !worksLater, appAlive, worksLater, errors: [...new Set(errors)] };
+  },
+  /** Each visual visited four times, always resting on the same one: what every visit leaves behind. */
+  async 'visit-leaks'() {
+    const wanted = (option('visual', '') || VISUALS.slice(1).join(',')).split(','), rows = {}, visits = 4;
+    const session = await open({ gps: { speed: 20, latitude: 46.0037, longitude: 8.9511, heading: 20 } }), { page, context, errors } = session;
+    const rest = async () => { await choose(page, 'Aperture'); await page.waitForTimeout(1800); return counts(session); };
+    await launch(page, { visual: 'Aperture' });
+    for (const visual of wanted) {
+      await choose(page, visual); await page.waitForTimeout(3500); const first = await rest(); let last;
+      for (let i = 0; i < visits; i++) { await choose(page, visual); await page.waitForTimeout(3000); last = await rest(); }
+      rows[visual] = Object.fromEntries(['heapMB', 'audioNodes', 'nodes', 'listeners', 'intervals', 'workers', 'contexts'].map(key => [key, Math.round((last[key] - first[key]) / visits * 100) / 100])); rows[visual].alive = Object.entries(last.workerNames).filter(([, count]) => count).map(String).join(' ');
+    }
+    await context.close();
+    return { broken: errors.length > 0 || Object.values(rows).some(row => row.workers > 0 || row.contexts > 0 || row.intervals > 0 || row.listeners >= 1), perVisit: rows, errors: [...new Set(errors)] };
   },
   /** One simulated hour: curves, stops, lost fixes, a tab hidden and shown. What the page keeps alive must stop growing. */
   async soak() {
