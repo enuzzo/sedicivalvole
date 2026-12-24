@@ -200,6 +200,22 @@ export function createBasaltField({ far = BASALT_FAR, maxHalfWidth = 1 } = {}) {
   const shadows = new Float32Array(rows * stride);
   const firstColumn = new Int32Array(rows);
   const instances = new Float32Array(rows * stride * BASALT_STRIDE);
+  // What never changes about a stone is worked out once, when its row comes into the window.
+  const half = Math.ceil(stride / 2 + BASALT_BEND * far * far * 0.5);
+  const natures = new Float32Array(rows * 2 * half), talls = new Float32Array(rows * 2 * half), tones = new Float32Array(rows * 2 * half);
+  const knownRow = new Float64Array(rows).fill(NaN);
+  const stonesOf = (row) => {
+    const slot = modulo(row, rows), at = slot * 2 * half;
+    if (knownRow[slot] !== row) {
+      knownRow[slot] = row;
+      for (let c = -half; c < half; c += 1) {
+        natures[at + half + c] = basaltTerrain(c, row);
+        talls[at + half + c] = basaltHash(c + 911, row - 77);
+        tones[at + half + c] = basaltHash(c - 31, row + 5);
+      }
+    }
+    return at + half;
+  };
   const shapes = Array.from({ length: RING_SLOTS }, () => ({ radius: 0, amplitude: 0, centre: 0 }));
   const field = { instances, count: 0, baseRow: 0, offset: 0, waterLevel: -9, rows, stride, heights, firstColumn };
 
@@ -237,15 +253,16 @@ export function createBasaltField({ far = BASALT_FAR, maxHalfWidth = 1 } = {}) {
       const ceiling = BASALT_EYE - 0.95 - 0.9 * saturate((7 - d) / 4);
       // Rings sink before they reach the lens: the lower edge of the picture stays quiet.
       const reachHere = 0.25 + 0.75 * smooth((d - 3.5) / 5);
+      const stones = stonesOf(row);
       let shadow = -9;
       for (let j = 0; j < columns; j += 1) {
         const column = start + j;
         const x = column + parity;
-        const natural = basaltTerrain(column, row);
+        const natural = natures[stones + column];
         const side = Math.abs(x);
         const walls = 0.14 + 1.36 * smooth((side - 1.5) / 7.5);
         const valley = 1 + (walls - 1) * canyon;
-        const tall = basaltHash(column + 911, row - 77);
+        const tall = talls[stones + column];
         let land = relief * (natural + (0.5 - natural) * 0.55 * water) * valley + 0.3 * (tall - 0.35)
           + 0.07 * Math.sin(clock * 0.7 + natural * 9 + d * 0.22) * (1 - profile.canyon);
         // The few stones that keep their heads above the water when it comes.
@@ -255,7 +272,8 @@ export function createBasaltField({ far = BASALT_FAR, maxHalfWidth = 1 } = {}) {
         let crest = 0, inside = 0, ember = 0;
         for (let k = 0; k < live; k += 1) {
           const shape = shapes[k];
-          const u = Math.hypot(x, d - shape.centre) - shape.radius;
+          const away = d - shape.centre;
+          const u = Math.sqrt(x * x + away * away) - shape.radius;
           if (u >= 1.15) continue;
           crest = Math.max(crest, shape.amplitude * basaltCrest(u));
           inside = Math.max(inside, shape.amplitude * smooth((0.4 - u) / 1.8) * smooth((u + 11) / 5));
@@ -291,6 +309,7 @@ export function createBasaltField({ far = BASALT_FAR, maxHalfWidth = 1 } = {}) {
       const d = (firstRow + i) * BASALT_ROW - offset;
       const odd = row & 1;
       const surface = waterLevel + basaltRise(d);
+      const stones = stonesOf(row);
       for (let j = 0; j < stride; j += 1) {
         const cell = i * stride + j;
         const height = heights[cell];
@@ -307,7 +326,7 @@ export function createBasaltField({ far = BASALT_FAR, maxHalfWidth = 1 } = {}) {
         instances[slot + 2] = height;
         instances[slot + 3] = embers[cell];
         instances[slot + 4] = shadows[cell];
-        instances[slot + 5] = basaltHash(column - 31, row + 5);
+        instances[slot + 5] = tones[stones + column];
         instances[slot + 6] = heightAt(i, column - 1, height);
         instances[slot + 7] = heightAt(i - 1, column - 1 + odd, height);
         instances[slot + 8] = heightAt(i - 1, column + odd, height);

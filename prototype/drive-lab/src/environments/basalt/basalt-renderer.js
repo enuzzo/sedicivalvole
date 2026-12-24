@@ -4,8 +4,8 @@
 // a six-triangle top, the three walls that can face the camera and, only while
 // there is water, their reflection. Each wall ends at the top of the stone in
 // front of it, so nothing hidden is drawn, and rows arrive near to far, so the
-// depth test rejects the rest. The second draw fills what is left: sky, and the
-// water surface when the car brakes.
+// depth test rejects the rest. The second draw fills what is left: a sheet of
+// water that follows the ground while the car brakes, then the sky.
 //
 // Edges, gaps and light are analytic and measured in pixels, with four-sample
 // antialiasing for silhouettes. There are no textures and no later passes.
@@ -142,11 +142,12 @@ const COLUMN_FRAGMENT = `#version 300 es
       colour = mix(colour, u_waterColour, u_wet * (1.0 - smoothstep(0.0, 0.22, v_shape.z)));
     } else {
       float foot = v_shape.x;
-      colour *= 1.0 - 0.62 * exp(-foot * 2.1);
+      float deep = exp(-foot * 1.7);
+      colour *= 1.0 - 0.62 * deep;
       colour += u_key * v_glow.z * smoothstep(-0.7, 0.5, v_glow.y);
       colour += u_key * line(v_shape.y, 0.02, max(fwidth(v_shape.y), 1e-4)) * v_glow.w * 0.8 * smoothstep(0.08, 0.4, foot + v_shape.y);
       float slit = line(foot, 0.024, pixel);
-      colour += u_ember * ember * (slit * 0.95 + 0.46 * exp(-foot * 3.4) * smoothstep(0.1, 0.8, foot + v_shape.y)) + u_key * slit * ember * ember * 0.16;
+      colour += u_ember * ember * (slit * 0.95 + 0.46 * deep * deep * smoothstep(0.1, 0.8, foot + v_shape.y)) + u_key * slit * ember * ember * 0.16;
       if (u_wet > 0.0) {
         float above = v_shape.z;
         if (v_shape.w > 1.5) {
@@ -164,52 +165,71 @@ const COLUMN_FRAGMENT = `#version 300 es
   }
 `;
 
+/** Rows of the water sheet. Its height follows the ground, so it is drawn as ground and not solved per pixel. */
+const SHEET_ROWS = 32;
+const SHEET_VERTICES = SHEET_ROWS * 6;
+
 const REST_VERTEX = `#version 300 es
-  out vec2 v_screen;
+  uniform vec4 u_view;
+  uniform vec4 u_road;
+  uniform float u_water;
+  // Across, ahead (negative for the sky), how far below the eye, height in the picture.
+  out vec4 v_place;
+  ${SHARED}
   void main() {
-    v_screen = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0;
-    gl_Position = vec4(v_screen, 1.0, 1.0);
+    float bank = u_road.z, aspect = u_view.y / u_view.x;
+    if (gl_VertexID >= ${SHEET_VERTICES}) {
+      int corner = gl_VertexID - ${SHEET_VERTICES};
+      vec2 at = vec2((corner << 1) & 2, corner & 2) * 2.0 - 1.0;
+      v_place = vec4(0.0, -1.0, 0.0, at.y * cos(bank) + at.x * sin(bank) * aspect - u_view.z);
+      gl_Position = vec4(at, 1.0, 1.0);
+      return;
+    }
+    int corner = gl_VertexID % 6;
+    float ahead = float(gl_VertexID / 6 + (corner == 1 || corner == 2 || corner == 4 ? 1 : 0)) / ${SHEET_ROWS}.0;
+    float d = 1.2 + 43.3 * ahead * sqrt(ahead);
+    float side = corner == 2 || corner > 3 ? 1.0 : -1.0;
+    float x = side * 1.2 * d / u_view.x, below = EYE - u_water - riseAt(d);
+    vec2 clip = vec2(side * 1.2 * d, u_view.z * d - below * u_view.y);
+    clip = vec2(clip.x * cos(bank) + clip.y * sin(bank) / aspect, clip.y * cos(bank) - clip.x * sin(bank) * aspect);
+    v_place = vec4(x, d, below, 0.0);
+    gl_Position = vec4(clip, d * 0.99999, d);
   }
 `;
 
 const REST_FRAGMENT = `#version 300 es
   precision highp float;
-  in vec2 v_screen;
-  uniform vec4 u_view;
+  in vec4 v_place;
   uniform vec4 u_road;
   uniform vec3 u_sky, u_key, u_waterColour;
-  uniform float u_water, u_wet, u_clock, u_day;
+  uniform float u_wet, u_clock, u_day;
   uniform vec4 u_rings[2];
   out vec4 outColor;
   ${SHARED}
+  float glow(vec2 from, vec4 ring) {
+    float off = length(from - vec2(0.0, ring.z)) - ring.x;
+    float near = 1.0 / (1.0 + off * off * 22.0);
+    return ring.y * (near * near * near + 0.2 * near);
+  }
   void main() {
-    float aspect = u_view.y / u_view.x, bank = u_road.z;
-    vec2 p = vec2(v_screen.x * cos(bank) - v_screen.y * sin(bank) / aspect, v_screen.y * cos(bank) + v_screen.x * sin(bank) * aspect);
-    float slope = (u_view.z - p.y) / u_view.y;
     // The sky is nearly black and lifts by a breath toward the horizon.
-    vec3 colour = u_sky * (0.62 + 0.38 * exp(-max(0.0, -slope) * 9.0)) * (1.0 + u_day * 0.5 * max(0.0, -slope));
-    if (u_wet > 0.0 && slope > 0.004) {
-      // Where this ray meets the water, which climbs with the ground: four Newton steps.
-      float d = min((EYE - u_water) / slope, 32.0);
-      for (int i = 0; i < 4; i++) {
-        float t = clamp((d - 15.0) / 29.0, 0.0, 1.0);
-        d = clamp(d + (EYE - u_water - riseAt(d) - slope * d) / (slope + 0.6 * t * (1.0 - t)), 0.5, 60.0);
-      }
-      float x = p.x / u_view.x * d - u_road.y * (d * d * 0.5 - d * 6.0);
+    float up = max(0.0, v_place.w);
+    vec3 colour = u_sky * (0.62 + 0.38 / (1.0 + up * 12.0 + up * up * 90.0)) * (1.0 + u_day * 0.3 * up);
+    float d = v_place.y;
+    if (d > 0.0) {
+      float x = v_place.x - u_road.y * (d * d * 0.5 - d * 6.0);
       float along = d + u_road.w;
       // Patches of moving water, and inside them thin bent ripples that catch the light.
       float patches = sin(x * 0.35 - along * 0.8 + u_clock * 0.7) * sin(x * 0.52 + along * 0.47 - u_clock * 0.5);
       float ripple = sin(along * 8.0 + x * 0.7 + 1.9 * sin(x * 0.8 + along * 0.6 + u_clock * 0.8) - u_clock * 2.2);
-      float soft = 1.0 / (1.0 + fwidth(along) * fwidth(along) * 60.0);
-      float mirror = pow(1.0 - slope / sqrt(1.0 + slope * slope), 6.0);
-      vec3 water = u_waterColour * (0.62 + 0.75 * mirror + 0.12 * ripple * soft);
-      float left = 1.0 / (1.0 + (x + 9.0) * (x + 9.0) * 0.02);
-      water += u_key * left * smoothstep(0.45, 1.0, ripple) * smoothstep(0.05, 0.7, patches) * soft * 0.3;
-      for (int i = 0; i < 2; i++) {
-        float off = abs(length(vec2(x, d - u_rings[i].z)) - u_rings[i].x);
-        water += u_key * u_rings[i].y * 0.34 * (exp(-off * off * 60.0) + 0.3 * exp(-off * off * 5.0)) * smoothstep(2.0, 9.0, d);
-      }
-      colour = mix(colour, mix(water, u_sky, fogAt(d)), min(1.0, u_wet * 6.0));
+      float blur = fwidth(along);
+      float soft = 1.0 / (1.0 + blur * blur * 60.0);
+      float slope = v_place.z / d, grazing = 1.0 - slope * inversesqrt(1.0 + slope * slope);
+      float mirror = grazing * grazing * grazing;
+      vec3 water = u_waterColour * (0.62 + 0.75 * mirror * mirror + 0.12 * ripple * soft);
+      float light = 0.3 * soft * smoothstep(0.45, 1.0, ripple) * smoothstep(0.05, 0.7, patches) / (1.0 + (x + 9.0) * (x + 9.0) * 0.02);
+      light += 0.36 * smoothstep(2.0, 9.0, d) * (glow(vec2(x, d), u_rings[0]) + glow(vec2(x, d), u_rings[1]));
+      colour = mix(u_sky * 0.9, mix(water + u_key * light, u_sky, fogAt(d)), min(1.0, u_wet * 6.0));
     }
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     outColor = vec4(colour + grain / 255.0, 1.0);
@@ -384,7 +404,9 @@ export function createBasaltRenderer(canvas, { palette, daylight = 0 }) {
         ringUniform[i * 4 + 2] = BASALT_EPICENTRE - (newest[i]?.drift ?? 0);
       }
       gl.uniform4fv(rest.uniforms.u_rings, ringUniform);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // The sheet of water first, only when there is any; the sky then fills what nothing has covered.
+      const first = wet > 0 ? 0 : SHEET_VERTICES;
+      gl.drawArrays(gl.TRIANGLES, first, SHEET_VERTICES + 3 - first);
       gl.bindVertexArray(null);
     },
 
