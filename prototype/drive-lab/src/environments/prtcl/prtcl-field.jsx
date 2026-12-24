@@ -109,6 +109,7 @@ export function PrtclField({
           speedKmh: current.speed,
           audioLevel: live?.level ?? current.audioLevel,
           beat: live?.beat ?? 0,
+          bass: live?.bass ?? 0,
           effect: current.effect,
           macroSnapshot: live ? createAudioMacroSnapshot({ underwater: live.brake }) : current.macroSnapshot,
           reducedMotion: current.reducedMotion,

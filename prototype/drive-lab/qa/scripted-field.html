@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Scripted field — local QA</title>
+    <style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; } #root, .app { position: absolute; inset: 0; }</style>
+    <script>
+      // `?clock=hand` freezes page time: frames and clocks advance only when qaStep(ms) is called, so two revisions
+      // draw exactly the same moments however slow the capture is.
+      (() => {
+        if (new URLSearchParams(location.search).get("clock") !== "hand") return;
+        let now = 1000, id = 0; const queue = new Map(), epoch = Date.now();
+        performance.now = () => now;
+        Date.now = () => Math.round(epoch + now);
+        window.requestAnimationFrame = (callback) => { queue.set(++id, callback); return id; };
+        window.cancelAnimationFrame = (handle) => queue.delete(handle);
+        window.qaStep = (ms) => { now += ms; const due = [...queue.values()]; queue.clear(); for (const callback of due) callback(now); return due.length; };
+      })();
+    </script>
+  </head>
+  <body><div id="root"></div><script type="module" src="./scripted-field.jsx"></script></body>
+</html>
