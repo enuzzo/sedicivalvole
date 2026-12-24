@@ -124,6 +124,7 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 | Date | Record | Build |
 | --- | --- | --- |
+| 2026-12-24 16:33 | [Engines v9, NIGHTCAST and What's new](#engines-v9-nightcast-and-whats-new--2026-12-24) | `20261224-1617.b05a9af` |
 | 2026-12-24 14:22 | [BASALT and refined visuals](#basalt-and-refined-visuals--2026-12-24) | `20261224-1416.de3e081` |
 | 2026-12-24 10:38 | [Hostile review fixes](#hostile-review-fixes--2026-12-24) | `20261224-1030.7b311ba` |
 | 2026-12-23 23:42 | [Veduta Anime redrawn](#veduta-anime-redrawn--2026-12-23) | `20261223-2337.4dbd5e4` |
@@ -354,6 +355,28 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 Earlier records, from [Night Instrument interface](archive/DEPLOY-HISTORY-2026-09-24.md#night-instrument-interface--2026-09-24)
 back, are kept verbatim in the archive.
+
+### Engines v9, NIGHTCAST and What's new — 2026-12-24
+
+Canonical `20261224-1617.b05a9af`, VERSION `0.1.0`, the first numbered version. Combustion v9 with generated grains and cold
+starts ([record](ENGINE-FOLEY-2026-12-24.md)), NIGHTCAST selectable, the What's new splash and page, and the music and visual
+libraries fitted to the Tesla driving view.
+
+**Gates.** Built with `SEDICIVALVOLE_NO_LOCAL_ENV=1`. The whole suite passes; package identity 866; dependency credits 189;
+repository hygiene and secrets clean. Text fit 14/14 at 773 × 601 and at 773 × 575 on this build; visual 16/16 after four
+intended baselines (start screen and music library, dark and light). A hostile round found thirteen faults, fixed before
+publication and listed in the changelog.
+
+**Publication.** The read-only preflight passes. Preserve-existing publication uploaded 72 files / 12,267,339 bytes, reused 834
+static files and all 29 recordings, and reported `ROOT_UPLOAD_ONLY`. Postflight reports `remote_writes=NONE`.
+
+**Canonical checks.** Bare and cache-busted roots are HTTP 200, proxy MISS, with the build marker. With reports and analytics
+blocked and a simulated position: the splash opens at 773 × 575, the V8 cranks, flares and settles at idle, then follows the
+speed; its start and the grain bank arrive with status 200; all fourteen "Try it now" open what they name.
+
+**Rollback.** Tag `pre-engine-foley-20261224` → `de3e081`. Rehearsed after publication with `scripts/rollback-release.sh`,
+without writing: the old build is admitted over the files this one added. Nobody has heard the engines or NIGHTCAST by ear,
+at a desk or in the car.
 
 ### BASALT and refined visuals — 2026-12-24
 
