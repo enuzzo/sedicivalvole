@@ -112,8 +112,9 @@ const VOICE_PAN = Object.freeze([-0.62, -0.2, 0.24, 0.64].map((position) => (
 /**
  * Creates the allocation-free PARK renderer used by the offline core and the
  * AudioWorklet. Call `tick()` once per output frame, then read `.left/.right`.
+ * Another song moves the path to its own key and names the chords there.
  */
-export function createFractureParkAmbience({ sampleRate } = {}) {
+export function createFractureParkAmbience({ sampleRate, transpose = 0, names = null } = {}) {
   if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
     throw new TypeError(`[park ambience] a real sample rate is required, received ${sampleRate}`);
   }
@@ -148,7 +149,7 @@ export function createFractureParkAmbience({ sampleRate } = {}) {
   function triggerBank(bankIndex, nextVoicingIndex) {
     const voicing = FRACTURE_PARK_VOICINGS[nextVoicingIndex];
     for (let index = 0; index < VOICES_PER_BANK; index += 1) {
-      banks[bankIndex][index].trigger(settings[bankIndex], voicing.notes[index]);
+      banks[bankIndex][index].trigger(settings[bankIndex], voicing.notes[index] + transpose);
     }
   }
 
@@ -221,7 +222,7 @@ export function createFractureParkAmbience({ sampleRate } = {}) {
     state() {
       return {
         active,
-        voicing: FRACTURE_PARK_VOICINGS[voicingIndex].id,
+        voicing: names?.[voicingIndex] ?? FRACTURE_PARK_VOICINGS[voicingIndex].id,
         voicingIndex,
         changes,
         secondsUntilChange: framesUntilChange / sampleRate,

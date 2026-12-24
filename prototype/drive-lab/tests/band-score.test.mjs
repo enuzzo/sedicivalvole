@@ -1,27 +1,29 @@
-// FRACTURE: baked instruments, one written song, and a road that conducts it.
+// The band: baked instruments, written songs, and a road that conducts them.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { bakeBand, bakeInstrument } from "../src/score/band/bake.js";
 import { BAND_VOICES, createBandCore } from "../src/score/band/core.js";
 import { BAND_INSTRUMENTS, FIRST_INSTRUMENTS } from "../src/score/band/order.js";
+import { BAND_SONG_LABELS } from "../src/score/band/song-names.js";
 import { FRACTURE_SONG } from "../src/score/band/song.js";
+import { BAND_SONGS } from "../src/score/band/songs.js";
 import { createBandSupply, instrumentBuffers, takeBand, warmBand } from "../src/score/band/supply.js";
 
 const RATE = 8000;
 const BLOCK = 128;
 
 /** Drives `[toKmh, seconds]` legs; `brake` maps seconds to a pedal depth. */
-function drive(legs, { seed = 7, brake = null, onBlock = null, rate = RATE, bank = bakeBand(rate) } = {}) {
+function drive(legs, { seed = 7, brake = null, onBlock = null, rate = RATE, bank = bakeBand(rate), piece = FRACTURE_SONG, startKmh = 0 } = {}) {
   const notes = [];
   const core = createBandCore({
-    sampleRate: rate, piece: FRACTURE_SONG, bank, seed,
+    sampleRate: rate, piece, bank, seed, startKmh,
     onNote: (note) => notes.push({ ...note, pad: Array.from(note.pad) }),
   });
   const left = new Float32Array(BLOCK);
   const right = new Float32Array(BLOCK);
   const seen = [];
-  let from = 0;
+  let from = startKmh;
   let seconds = 0;
   let peak = 0;
   for (const [to, length] of legs) {
@@ -44,6 +46,13 @@ function drive(legs, { seed = 7, brake = null, onBlock = null, rate = RATE, bank
   return { seen, peak, notes, pages: core.snapshot().pages };
 }
 
+/** What holds for one song of the band holds for all of them. */
+const eachSong = (name, run) => {
+  for (const song of Object.values(BAND_SONGS)) {
+    test(`${song.label}: ${name}`, () => run(song, (legs, options) => drive(legs, { piece: song, ...options })));
+  }
+};
+
 test("every instrument is baked whole, level and identical each time", () => {
   for (const [name, { zones }] of Object.entries(bakeBand(RATE))) {
     for (const { takes } of zones) {
@@ -58,9 +67,9 @@ test("every instrument is baked whole, level and identical each time", () => {
   }
 });
 
-test("the song is written on real chords and one shared motif", () => {
-  for (const section of FRACTURE_SONG.sections) {
-    for (const id of section.chords) assert.ok(FRACTURE_SONG.chords[id], id);
+eachSong("the song is written on real chords and one shared motif", (song, drive) => {
+  for (const section of song.sections) {
+    for (const id of section.chords) assert.ok(song.chords[id], id);
     let before = -1;
     for (const [step, midi, length] of section.theme) {
       assert.ok(step > before && step + length <= 64, `${section.id} at ${step}`);
@@ -70,10 +79,10 @@ test("the song is written on real chords and one shared motif", () => {
     // Room to breathe: no section fills its phrase with notes.
     assert.ok(section.theme.length <= (section.id.startsWith("chorus") ? 13 : 12), section.id);
   }
-  for (const mood of ["hold", "rise", "fall"]) assert.ok(FRACTURE_SONG.sections.some((section) => section.mood === mood));
+  for (const mood of ["hold", "rise", "fall"]) assert.ok(song.sections.some((section) => section.mood === mood));
 });
 
-test("no note of the tune lands a semitone or a minor ninth from the chord", () => {
+eachSong("no note of the tune lands a semitone or a minor ninth from the chord", (song, drive) => {
   for (const kmh of [10, 30, 55, 70, 95, 125]) {
     const { notes, seen } = drive([[kmh, 6], [kmh, 70]]);
     assert.ok(notes.length > 10, `only ${notes.length} notes at ${kmh}`);
@@ -85,9 +94,9 @@ test("no note of the tune lands a semitone or a minor ninth from the chord", () 
   }
 });
 
-test("a held speed keeps turning pages: new harmony, new voice, and the tune rests", () => {
+eachSong("a held speed keeps turning pages: new harmony, new voice, and the tune rests", (song, drive) => {
   const { pages } = drive([[55, 12], [55, 100]]);
-  const held = pages.filter(({ gear }) => gear === "skip");
+  const held = pages.filter(({ gear }) => gear === song.gears[3].id);
   assert.ok(held.length >= 6, `${held.length} pages`);
   assert.ok(new Set(held.map(({ section }) => section)).size >= 3);
   assert.ok(new Set(held.map(({ lead }) => lead)).size >= 3, held.map(({ lead }) => lead).join());
@@ -95,8 +104,8 @@ test("a held speed keeps turning pages: new harmony, new voice, and the tune res
   for (let index = 1; index < held.length; index += 1) assert.notEqual(held[index].section, held[index - 1].section);
 });
 
-test("the road picks the page: harmony that climbs going up, that falls slowing down", () => {
-  const mood = Object.fromEntries(FRACTURE_SONG.sections.map(({ id, mood: value }) => [id, value]));
+eachSong("the road picks the page: harmony that climbs going up, that falls slowing down", (song, drive) => {
+  const mood = Object.fromEntries(song.sections.map(({ id, mood: value }) => [id, value]));
   const counts = { up: { rise: 0, fall: 0 }, down: { rise: 0, fall: 0 } };
   for (const seed of [1, 2, 3, 4]) {
     const { pages, seen } = drive([[10, 5], [62, 26], [62, 14], [4, 30]], { seed });
@@ -110,7 +119,7 @@ test("the road picks the page: harmony that climbs going up, that falls slowing 
   assert.ok(counts.down.fall > counts.down.rise, JSON.stringify(counts));
 });
 
-test("gears still arrive only after an announced turn, on the first bar, under the ceiling", () => {
+eachSong("gears still arrive only after an announced turn, on the first bar, under the ceiling", (song, drive) => {
   const { seen, peak } = drive([[0, 1], [30, 6], [30, 6], [125, 14], [125, 8], [0, 8], [0, 2]]);
   let changes = 0;
   for (let index = 1; index < seen.length; index += 1) {
@@ -126,7 +135,7 @@ test("gears still arrive only after an announced turn, on the first bar, under t
   assert.ok(peak <= 0.64 + 1e-6, `peak ${peak}`);
 });
 
-test("braking is heard at once and never moves the composition", () => {
+eachSong("braking is heard at once and never moves the composition", (song, drive) => {
   const run = (depth) => {
     let energy = 0;
     let bright = 0;
@@ -147,15 +156,15 @@ test("braking is heard at once and never moves the composition", () => {
   assert.ok(braked.energy > open.energy * 0.05, "the music must not drop out");
 });
 
-test("the same drive plays the same music; another seed plays it differently", () => {
+eachSong("the same drive plays the same music; another seed plays it differently", (song, drive) => {
   const sound = (seed) => { let sum = 0; drive([[50, 5], [50, 6]], { seed, onBlock: (_, left) => { for (let i = 0; i < BLOCK; i += 1) sum = (sum * 31 + left[i] * 1e6) % 1e9; } }); return sum; };
   assert.equal(sound(3), sound(3));
   assert.notEqual(sound(3), sound(4));
 });
 
-test("the form: the tempo stops at 130 and no chord hurries past the pre-chorus", () => {
-  const { gears, sections, form, release, chords } = FRACTURE_SONG;
-  assert.equal(Math.max(...gears.map(({ bpm }) => bpm)), 130);
+eachSong("the form: the tempo stays under 130 and no chord hurries past the pre-chorus", (song, drive) => {
+  const { gears, sections, form, release, chords } = song;
+  assert.ok(Math.max(...gears.map(({ bpm }) => bpm)) <= 130);
   for (let index = 2; index < gears.length; index += 1) assert.ok(gears[index].bpm > gears[index - 1].bpm);
   for (const { bpm, form: formed, pace } of gears.slice(1)) {
     const bar = 240 / bpm;
@@ -171,19 +180,21 @@ test("the form: the tempo stops at 130 and no chord hurries past the pre-chorus"
   form.forEach(({ role }, index) => { if (role === "pre") assert.equal(form[index + 1].role, "chorus"); });
 });
 
-test("the form: reaching the speed lands on the chorus, and holding it plays the whole song", () => {
+eachSong("the form: reaching the speed lands on the chorus, and holding it plays the whole song", (song, drive) => {
   const { pages, seen } = drive([[125, 12], [125, 170]]);
-  const held = pages.filter(({ gear }) => gear === "motorway").map(({ role }) => role);
+  const held = pages.filter(({ gear }) => gear === song.gears.at(-1).id).map(({ role }) => role);
   assert.equal(held[0], "chorus");
   for (const role of ["verse", "pre", "chorus", "bridge"]) assert.ok(held.includes(role), `${role} in ${held}`);
   held.forEach((role, index) => { if (role === "pre" && index + 1 < held.length) assert.equal(held[index + 1], "chorus"); });
   assert.ok(seen.every(({ tempo }) => tempo <= 130 + 1e-9));
 });
 
-test("the form: pulling away calls the pre-chorus, easing off a falling page", () => {
-  const { pages } = drive([[70, 8], [70, 22], [87, 9], [87, 12], [70, 10], [70, 6]]);
+eachSong("the form: pulling away calls the pre-chorus, easing off a falling page", (song, drive) => {
+  // A pull that lasts longer than one page always meets a page turn.
+  const pull = Math.ceil(960 / song.gears.find(({ form }) => form).bpm) + 1;
+  const { pages } = drive([[70, 8], [70, 22], [87, pull], [87, 12], [70, 10], [70, 6]]);
   const during = (from, to) => pages.filter(({ seconds }) => seconds > from && seconds < to).map(({ role }) => role);
-  assert.ok(during(31, 48).some((role) => role === "pre" || role === "chorus"), JSON.stringify(pages));
+  assert.ok(during(31, 39 + pull).some((role) => role === "pre" || role === "chorus"), JSON.stringify(pages));
   const eased = drive([[125, 12], [125, 24], [100, 14], [100, 4]]).pages;
   assert.ok(eased.some(({ seconds, role }) => seconds > 36 && role === "release"), JSON.stringify(eased));
 });
@@ -209,10 +220,49 @@ test("the bass is one instrument in tune, on tones of the chord only", () => {
       }
     }
   }
-  for (const gear of FRACTURE_SONG.gears.slice(1)) {
-    for (const id of new Set([gear.groove, ...Object.values(gear.grooves ?? {})])) {
-      for (const [, degree] of FRACTURE_SONG.grooves[id].bass.flat()) assert.ok(["R", "3", "5", "8"].includes(degree), `${id} plays ${degree}`);
+  for (const song of Object.values(BAND_SONGS)) {
+    for (const gear of song.gears.slice(1)) {
+      for (const id of new Set([gear.groove, ...Object.values(gear.grooves ?? {})])) {
+        assert.ok(song.comps[id], `${song.id} has no chords for ${id}`);
+        for (const [, degree] of song.grooves[id].bass.flat()) assert.ok(["R", "3", "5", "8"].includes(degree), `${song.id} ${id} plays ${degree}`);
+      }
     }
+  }
+});
+
+/** One 32-bit hash of the left channel, for a render that must not move. */
+const print = (options) => {
+  let hash = 0x811c9dc5;
+  drive([[0, 1], [30, 5], [125, 14], [125, 10], [45, 6]], { ...options, onBlock: (_, left) => { for (const word of new Uint32Array(left.buffer)) hash = Math.imul(hash ^ word, 0x01000193) >>> 0; } });
+  return hash;
+};
+
+test("NIGHTCAST is another song, not FRACTURE in another key", () => {
+  const { fracture, nightcast } = BAND_SONGS;
+  assert.deepEqual(Object.keys(BAND_SONG_LABELS), Object.keys(BAND_SONGS));
+  for (const [id, song] of Object.entries(BAND_SONGS)) { assert.equal(song.id, id); assert.equal(song.label, BAND_SONG_LABELS[id]); }
+  const steps = (song) => new Set(song.sections.map(({ theme }) => theme.slice(1).map(([, midi], index) => midi - theme[index][1]).join()));
+  const known = steps(fracture);
+  for (const line of steps(nightcast)) assert.ok(!known.has(line), `borrowed line ${line}`);
+  const roots = (song) => new Set(song.sections.map(({ chords }) => chords.map((name) => song.chords[name].root).join()));
+  const walked = roots(fracture);
+  assert.ok([...roots(nightcast)].filter((line) => !walked.has(line)).length >= 8);
+  // Heavier and slower from the first gear to the last.
+  nightcast.gears.forEach(({ bpm }, index) => assert.ok(bpm < fracture.gears[index].bpm, `gear ${index}`));
+  // The hook comes down where FRACTURE's leaps up.
+  const [first, second] = nightcast.sections.find(({ refrain }) => refrain).theme;
+  assert.ok(second[1] < first[1]);
+  const parked = createBandCore({ sampleRate: RATE, piece: nightcast });
+  assert.equal(parked.report().chord, "Dm9");
+  assert.notEqual(print({ piece: fracture }), print({ piece: nightcast }));
+});
+
+test("a song that begins on the move starts in the gear of the road, at its first page", () => {
+  for (const piece of Object.values(BAND_SONGS)) {
+    const { seen, pages } = drive([[125, 20]], { piece, startKmh: 125 });
+    assert.equal(seen[0].gearId, piece.gears.at(-1).id);
+    assert.equal(pages[0].section, piece.form[0].section);
+    assert.equal(drive([[30, 4]], { piece, startKmh: 30 }).seen[0].gearId, piece.gears[2].id);
   }
 });
 
@@ -387,6 +437,40 @@ test("the worklet plays the band, takes instruments by message and mutes", async
     assert.equal(type, "SNAPSHOT");
     assert.equal(payload.motionLane, "DRIVE");
     assert.equal(payload.instruments, BAND_INSTRUMENTS.length);
+
+    // Another song: the old one leaves, the new one enters with the same instruments.
+    const said = (from) => processor.port.sent.slice(from).map(({ payload: { scoreId } }) => scoreId);
+    let mark = processor.port.sent.length;
+    say("SONG", { id: "nightcast" });
+    play(0.3);
+    assert.deepEqual([...new Set(said(mark))], ["fracture"], "it is still leaving");
+    assert.ok(play(3) > 0);
+    const { payload: next } = processor.port.sent.at(-1);
+    assert.equal(next.scoreId, "nightcast");
+    assert.equal(next.gearId, BAND_SONGS.nightcast.gears.find(({ enter }) => enter === 66).id, "it starts at the speed of the car");
+    assert.equal(next.instruments, BAND_INSTRUMENTS.length, "no instrument is asked for twice");
+    // Changing one's mind before the old song has left brings it back untouched.
+    const { core } = processor;
+    say("SONG", { id: "fracture" });
+    play(0.2);
+    say("SONG", { id: "nightcast" });
+    mark = processor.port.sent.length;
+    play(2);
+    assert.equal(processor.core, core);
+    assert.deepEqual([...new Set(said(mark))], ["nightcast"]);
+    assert.equal(processor.songGain, 1);
+    say("SONG", { id: "nobody" });
+    play(1);
+    assert.equal(processor.core, core, "an unknown song changes nothing");
+    // A late instrument reaches the song that is playing.
+    say("INSTRUMENT", { name: "ride", instrument: bakeInstrument("ride", RATE) });
+    assert.ok(processor.core.bank().ride.zones.length > 0);
+    // Told before its first block, a new processor never plays the other song.
+    const fresh = new Processor();
+    fresh.port.onmessage({ data: { type: "SONG", payload: { id: "nightcast" } } });
+    fresh.process([], [output]);
+    assert.deepEqual([...new Set(fresh.port.sent.map(({ payload: { scoreId } }) => scoreId))], ["nightcast"]);
+
     say("MUTE", { muted: true });
     play(1);
     assert.ok(play(1) < 1e-6, "muted is silent");

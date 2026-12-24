@@ -13,6 +13,7 @@ import { CANDIDATES } from "../src/score/candidates/pieces.js";
 import { createRoadCore } from "../src/score/candidates/road-core.js";
 import { bakeBand } from "../src/score/band/bake.js";
 import { BAND_PARTS, createBandCore } from "../src/score/band/core.js";
+import { NIGHTCAST_SONG } from "../src/score/band/nightcast.js";
 import { FRACTURE_SONG } from "../src/score/band/song.js";
 
 const RATE = 48000;
@@ -29,7 +30,7 @@ if (solo && ![...PARTS, ...BAND_PARTS].includes(solo)) throw new Error(`unknown 
 const only = (piece) => (solo ? { ...piece, mix: { ...piece.mix, riser: 0, crash: 0, ...Object.fromEntries(PARTS.filter((part) => part !== solo).map((part) => [part, 0])) } } : piece);
 const makers = {
   ...Object.fromEntries(Object.entries(CANDIDATES).map(([name, { piece, plan }]) => [name, () => createRoadCore({ sampleRate: RATE, piece: only(piece), plan })])),
-  fracture: () => createBandCore({ sampleRate: RATE, piece: FRACTURE_SONG, bank: bakeBand(RATE), solo }),
+  ...Object.fromEntries([["fracture", FRACTURE_SONG], ["nightcast-band", NIGHTCAST_SONG]].map(([name, piece]) => [name, () => createBandCore({ sampleRate: RATE, piece, bank: bakeBand(RATE), solo })])),
 };
 const names = args.length ? args : Object.keys(makers);
 const folder = fileURLToPath(new URL("../renders/", import.meta.url));

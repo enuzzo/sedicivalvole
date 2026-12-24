@@ -1,4 +1,4 @@
-// The band: performs a written song on the baked instruments. This is FRACTURE.
+// The band: performs a written song on the baked instruments: FRACTURE or NIGHTCAST.
 //
 // Original sedicivalvole code, with no AudioContext and no DOM, so the same code
 // runs in the AudioWorklet and in the Node renders. The rules it keeps:
@@ -287,13 +287,14 @@ export const BAND_VOICES = ["kick", "snare", "ghost", "hat", "ride", "bass", "el
 
 /**
  * `bank` is what `bakeBand` returns, or any part of it: the rest may follow
- * through `load`. `piece` is the song.
+ * through `load`. `piece` is the song. `startKmh` is the speed of a car already
+ * moving when the song begins: it starts in that gear instead of climbing to it.
  */
-export function createBandCore({ sampleRate, piece, bank = {}, solo = null, seed = 20261223, onNote = null }) {
+export function createBandCore({ sampleRate, piece, bank = {}, solo = null, seed = 20261223, onNote = null, startKmh = 0 }) {
   if (!Number.isFinite(sampleRate) || sampleRate <= 0) throw new TypeError("[band core] a real sample rate is required");
   const rate = sampleRate;
   const { gears } = piece;
-  const mix = MIX;
+  const mix = { ...MIX, ...piece.mix };
   const instruments = {};
   const instrument = (name) => { instruments[name] ??= { rate, zones: [], ...bank[name] }; return instruments[name]; };
   const random = seeded(seed);
@@ -334,7 +335,7 @@ export function createBandCore({ sampleRate, piece, bank = {}, solo = null, seed
   const sub = new SynthVoice(rate); const { subPatch } = piece;
   const stringThin = new OnePoleHighPass(); stringThin.setFrequency(95, rate);
 
-  const park = createFractureParkAmbience({ sampleRate });
+  const park = createFractureParkAmbience({ sampleRate, ...piece.park });
   const delay = new TempoDelay(rate);
   const plate = new Plate(rate);
   const padGlass = new Glass(rate);
@@ -360,7 +361,7 @@ export function createBandCore({ sampleRate, piece, bank = {}, solo = null, seed
   let untilStep = 0; let step = STEPS - 1; let played = 0;
   let bar = -1; let phrase = 0; let barsInGear = 0; let pagesInGear = 0;
   let section = 0; const recent = [];
-  let scene = piece.scenes.drift[0];
+  let scene = piece.scenes[gears[0].groove][0];
   let chord = null; let root = bassRoot(piece.key); let nextRoot = root;
   let riserAt = -Infinity; let landedAt = -Infinity; let turns = 0;
   let open = 0; let limited = 0; let frames_ = 0; let bassOff = -1;
@@ -411,6 +412,8 @@ export function createBandCore({ sampleRate, piece, bank = {}, solo = null, seed
     recent.push(chosen); if (recent.length > 3) recent.shift();
     return chosen;
   }
+  if (startKmh > 0) { speed = startKmh; last = startKmh; wanted = gearFor(startKmh, 0); }
+  const entrance = Math.max(1, wanted);
   let upcoming = 0;
   let place = -1; let planned = null; let releases = 0;
   const seek = (role) => { for (let n = 1; n <= piece.form.length; n += 1) { const at = (Math.max(place, -1) + n) % piece.form.length; if (piece.form[at].role === role) return at; } return 0; };
@@ -619,8 +622,9 @@ export function createBandCore({ sampleRate, piece, bank = {}, solo = null, seed
         if (up) { rising = 1e-6; riseStep = 1 / (total * STEPS * sixteenth()); riseLevel = turning.kind === "rise" ? 1.3 : 0.7; }
       }
       if (gear === 0 && wanted > 0) {
-        gear = 1; bpm = gears[1].bpm; bpmTo = bpm; bpmFrom = bpm;
+        gear = log.length ? 1 : entrance; bpm = gears[gear].bpm; bpmTo = bpm; bpmFrom = bpm;
         bar = 0; barsInGear = 0; pagesInGear = -1; upcoming = 0;
+        if (formed()) planNext();
         turnPage(true);
         keep(log, { gear, bpm, speed, seconds });
       }
@@ -695,6 +699,8 @@ export function createBandCore({ sampleRate, piece, bank = {}, solo = null, seed
     } else if (turning.kind === "fill") {
       if (left > 8) drumsAt(groove.drums, barsInGear, step, 1);
       else drumsAt(piece.fills[turns % piece.fills.length], 0, 8 - left, 1);
+    } else if (climbing && piece.climb) {
+      if (!hole) drumsAt(piece.climb, turning.total - 1 - turning.bars, step, 0.8 + (0.2 * absolute) / turnLength);
     } else if (climbing) {
       const place = absolute / turnLength;
       const every = place < 0.5 ? 4 : place < 0.75 ? 2 : 1;
@@ -823,6 +829,8 @@ export function createBandCore({ sampleRate, piece, bank = {}, solo = null, seed
   return {
     /** Hands over one baked instrument. The music does not wait for it. */
     load(name, baked) { Object.assign(instrument(name), baked); },
+    /** The instruments it holds, for the next song on the same band. */
+    bank: () => instruments,
     /** Plays one voice by itself, also while the car is parked. */
     audition(voice) {
       if (!BAND_VOICES.includes(voice)) return false;

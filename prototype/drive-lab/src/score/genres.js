@@ -113,8 +113,11 @@ export const SCORE_GENRES = [
     family: "Downtempo",
     source: SCORE_SOURCE.generative,
     status: SCORE_STATUS.preparing,
+    // Written and playable (`setScore("nightcast")`). To list it: status ready,
+    // score "nightcast" and a `coverUrl`, once the owner has chosen its cover.
     score: null,
-    note: "Slow shuffle for traffic and night roads.",
+    description: "The same band after dark: half-time and heavy at a crawl, a falling hook, and a chorus that opens only on the fast road.",
+    note: "Six tempos, 70–118 BPM · one falling hook, verse to chorus.",
   },
   {
     id: "stillwater",

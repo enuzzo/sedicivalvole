@@ -9,7 +9,9 @@ import {
   SCORE_GENRES,
   SCORE_STATUS,
 } from "../src/score/genres.js";
+import { isBandSong } from "../src/score/band/song-names.js";
 import { FRACTURE_SONG } from "../src/score/band/song.js";
+import { BAND_SONGS } from "../src/score/band/songs.js";
 
 test("exposes the score library in a stable order with unique identity", () => {
   assert.ok(SCORE_GENRES.length >= 2, "a library of one is not a library");
@@ -71,6 +73,16 @@ test("the ready scores name all three live music runtimes", () => {
   assert.doesNotMatch(getScoreGenre("junction").note, /160|five.*famil/i);
   assert.match(getScoreGenre("fracture").note, /84.130 BPM.*one hook/i);
   assert.match(getScoreGenre("nightshift").note, /85.140 BPM/i);
+});
+
+test("NIGHTCAST is written and waits only for its cover", () => {
+  const nightcast = getScoreGenre("nightcast");
+  assert.equal(isBandSong(nightcast.id), true);
+  assert.equal(nightcast.label, BAND_SONGS.nightcast.label);
+  assert.ok(nightcast.description.length > 40);
+  // The tempos it announces are the ones it plays.
+  const tempos = BAND_SONGS.nightcast.gears.slice(1).map(({ bpm }) => bpm);
+  assert.match(nightcast.note, new RegExp(`${tempos[0]}.${tempos.at(-1)} BPM`));
 });
 
 test("the rest of the library is declared as preparing, not as playing", () => {
