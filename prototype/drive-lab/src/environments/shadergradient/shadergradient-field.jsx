@@ -1,6 +1,6 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ShaderGradient, ShaderGradientCanvas } from "@shadergradient/react";
-import { BufferAttribute, PlaneGeometry } from "three";
+import { BufferAttribute } from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   getShaderGradientStudy,
@@ -13,7 +13,6 @@ import {
 import {
   advanceGradientMotion,
   gradientExposure,
-  gradientFold,
   gradientShaderColors,
   gradientStops,
   sharedIcosahedron,
@@ -21,20 +20,6 @@ import {
 import { GradientFinish } from "./gradient-finish.jsx";
 import { audioMacroAmount } from "../../response-mapping.js";
 import { CONTEXT_RESTORE_GRACE_MS, watchContextLoss } from "../../context-loss.js";
-
-const ORCHARD_ROWS = 1024;
-
-/**
- * Orchard is a ruled surface: one segment across, 192 along. The two triangles of
- * each long strip disagree about the twist, which shows as fine hatching without
- * the old coarse grain. More rows along the same rule lines close the gap.
- */
-function refineRows(geometry) {
-  const { width, height } = geometry.parameters;
-  const fine = new PlaneGeometry(width, height, 1, ORCHARD_ROWS);
-  for (const name of ["position", "normal", "uv"]) geometry.setAttribute(name, fine.attributes[name]);
-  geometry.setIndex(fine.index);
-}
 
 /** Share the corners of Silk's sphere: the same triangles for a sixth of the vertex work. */
 function shareCorners(geometry) {
@@ -72,23 +57,21 @@ function LiveGradientField({ study, stops, readResponse, brightnessOf, onContext
     const mesh = scene.getObjectByName("shadergradient-mesh");
     const uniforms = mesh?.material?.userData;
     if (!uniforms?.uTime) return;
-    if (!mesh.geometry.userData.prepared) {
+    if (study.type === "sphere" && !mesh.geometry.userData.prepared) {
       // In place and before the first draw, so the renderer still owns and frees one geometry.
       mesh.geometry.userData.prepared = true;
-      if (study.type === "sphere") shareCorners(mesh.geometry);
-      if (study.type === "plane") refineRows(mesh.geometry);
+      shareCorners(mesh.geometry);
     }
-    const fold = gradientFold(study, eased);
     uniforms.uTime.value = study.uSpeed > 0 ? phaseRef.current / study.uSpeed : 0;
-    uniforms.uNoiseStrength.value = fold.strength;
-    uniforms.uNoiseDensity.value = fold.density;
+    uniforms.uNoiseStrength.value = eased.uStrength;
+    uniforms.uNoiseDensity.value = eased.uDensity;
     // The colours live in the compiled program only. A new palette brings a new material: build it
     // now, so its first frame does not show the unscaled colours.
     if (!gl.properties.get(mesh.material).uniforms) gl.compile(scene, camera);
     const compiled = gl.properties.get(mesh.material).uniforms;
     if (compiled?.uC1r) {
       const exposure = gradientExposure(study, brightnessOf(study.brightness));
-      gradientShaderColors(study, stops, fold.strength, exposure).forEach((color, stop) => {
+      gradientShaderColors(study, stops, eased.uStrength, exposure).forEach((color, stop) => {
         ["r", "g", "b"].forEach((channel, index) => { compiled[`uC${stop + 1}${channel}`].value = color[index]; });
       });
     }
@@ -351,7 +334,7 @@ export default function ShaderGradientField({
           powerPreference="high-performance"
         >
           {field}
-          <GradientFinish stops={stops} grade={study.type === "sphere" ? 0.6 : 0} />
+          <GradientFinish stops={stops} grade={study.type === "sphere" ? 0.6 : 0} grain={study.type === "plane" ? 2.4 : 1} />
           <LiveGradientField study={study} stops={stops} readResponse={readResponse} brightnessOf={brightnessOf} onContextGone={onContextGone} />
         </ShaderGradientCanvas>
       </ShaderGradientBoundary>

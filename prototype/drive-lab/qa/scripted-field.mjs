@@ -94,7 +94,7 @@ try {
   } else if (mode === 'film') {
     for (const kind of kinds) {
       const { context, page } = await open(kind, { theme: option('themes', 'red') }), file = path.join(out, `${kind}-${tag}.mp4`);
-      const encoder = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '30', '-c:v', 'mjpeg', '-i', '-', '-vf', 'scale=772:600:flags=lanczos', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file], { stdio: ['pipe', 'inherit', 'inherit'] });
+      const encoder = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '30', '-c:v', 'mjpeg', '-i', '-', '-vf', 'scale=772:600:flags=lanczos:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file], { stdio: ['pipe', 'inherit', 'inherit'] });
       const finished = new Promise((resolve, reject) => encoder.on('close', code => code ? reject(new Error(`ffmpeg ${code}`)) : resolve()));
       for (let frame = 0; frame < 300; frame++) { await play(page, 'tour', frame / 30, (frame + 1) / 30); encoder.stdin.write(await page.screenshot({ type: 'jpeg', quality: 95 })); }
       encoder.stdin.end(); await finished; await context.close(); console.log(file);

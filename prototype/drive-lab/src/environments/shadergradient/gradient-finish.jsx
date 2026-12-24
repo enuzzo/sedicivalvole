@@ -17,6 +17,7 @@ uniform vec3 u_ground;
 uniform vec3 u_glow;
 uniform float u_reveal;
 uniform float u_grade;
+uniform float u_grain;
 uniform vec3 u_hollow;
 uniform vec3 u_crest;
 
@@ -49,7 +50,7 @@ void main() {
   // One fine monochrome grain at the panel's own pixels; it also hides the 8-bit steps.
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float speck = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
-  colour += (grain - 0.5) / 255.0 + (speck - 0.5) * 0.028 * (0.35 + colour * (1.0 - colour) * 2.6);
+  colour += (grain - 0.5) / 255.0 + (speck - 0.5) * 0.028 * u_grain * (0.35 + colour * (1.0 - colour) * 2.6);
   outColour = vec4(colour, 1.0);
 }`;
 
@@ -66,7 +67,7 @@ function resolvableSamples(gl) {
  * rendered untouched into a target that keeps colours beyond the screen's range,
  * then finished once on the canvas.
  */
-export function GradientFinish({ stops, grade = 0 }) {
+export function GradientFinish({ stops, grade = 0, grain = 1 }) {
   const gl = useThree((state) => state.gl);
   const pass = useMemo(() => {
     const wide = gl.extensions.has("EXT_color_buffer_float") || gl.extensions.has("EXT_color_buffer_half_float");
@@ -90,6 +91,7 @@ export function GradientFinish({ stops, grade = 0 }) {
         u_glow: { value: new THREE.Vector3() },
         u_reveal: { value: 0 },
         u_grade: { value: 0 },
+        u_grain: { value: 1 },
         u_hollow: { value: new THREE.Vector3() },
         u_crest: { value: new THREE.Vector3() },
       },
@@ -117,6 +119,7 @@ export function GradientFinish({ stops, grade = 0 }) {
     const rise = Math.min(1, pass.age / 0.7);
     uniforms.u_reveal.value = rise * rise * (3 - 2 * rise);
     uniforms.u_grade.value = grade;
+    uniforms.u_grain.value = grain;
     uniforms.u_hollow.value.fromArray(stops.hollow);
     uniforms.u_crest.value.fromArray(stops.crest);
     uniforms.u_ground.value.fromArray(stops.hollow).multiplyScalar(0.4);

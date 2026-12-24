@@ -13,7 +13,6 @@ import {
 import {
   advanceGradientMotion,
   gradientExposure,
-  gradientFold,
   gradientShaderColors,
   gradientStops,
   sharedIcosahedron,
@@ -202,18 +201,12 @@ test("the plane folds carry both theme colours at their real height instead of c
   }
 });
 
-test("Silk opens with road and brake but stays a fold, and the planes keep the registered response", () => {
-  const silk = getShaderGradientStudy("chromatic-silk");
-  const at = (speedKmh, underwaterAmount) => gradientFold(silk, shaderGradientResponse(silk, { speedKmh, responseMode: "road", underwaterAmount }));
-  const [rest, cruise, fast, brake] = [at(0, 0), at(70, 0), at(130, 0), at(130, 1)];
-  assert.equal(rest.strength, silk.uStrength);
-  assert.ok(rest.strength < cruise.strength && cruise.strength < fast.strength && fast.strength < brake.strength);
-  assert.ok(rest.density < fast.density && fast.density < brake.density);
-  assert.ok(brake.strength < silk.uStrength + 1.1);
-  const orchard = getShaderGradientStudy("acid-orchard");
-  const response = shaderGradientResponse(orchard, { speedKmh: 130, responseMode: "road" });
-  assert.deepEqual(gradientFold(orchard, response), { strength: response.uStrength, density: response.uDensity });
-  assert.equal(gradientExposure(orchard, 1.3), 1);
+test("the public field sends the registered response to the shader and leaves the upstream plane as it is", () => {
+  assert.match(fieldSource, /uNoiseStrength\.value = eased\.uStrength;/);
+  assert.match(fieldSource, /uNoiseDensity\.value = eased\.uDensity;/);
+  assert.match(fieldSource, /study\.type === "sphere" && !mesh\.geometry\.userData\.prepared/);
+  assert.doesNotMatch(fieldSource, /PlaneGeometry/);
+  assert.equal(gradientExposure(getShaderGradientStudy("acid-orchard"), 1.3), 1);
 });
 
 test("an onset opens the fold within 100 ms and settles more slowly, independent of frame rate", () => {
