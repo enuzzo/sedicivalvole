@@ -58,7 +58,7 @@ async function cachedResource(request, key) {
   if (saved) return saved;
   const pendingKey = `${key}:${cacheKey}`;
   if (!inFlight.has(pendingKey)) {
-    inFlight.set(pendingKey, (async () => {
+    const work = (async () => {
       const response = await fetch(request);
       if (!response.ok || response.status !== 200 || response.type === 'opaque') return response;
       const bytes = await response.clone().arrayBuffer();
@@ -67,7 +67,11 @@ async function cachedResource(request, key) {
       try { await store.put(cacheKey, response.clone()); }
       catch { /* Quota/privacy mode must never break the live request or evict a live bank. */ }
       return response;
-    })().finally(() => inFlight.delete(pendingKey)));
+    })();
+    inFlight.set(pendingKey, work);
+    // A request that stalls (a tunnel) is not shared for ever: the next one asks again.
+    const drop = () => { clearTimeout(limit); if (inFlight.get(pendingKey) === work) inFlight.delete(pendingKey); };
+    const limit = setTimeout(drop, 25000); work.then(drop, drop);
   }
   return (await inFlight.get(pendingKey)).clone();
 }

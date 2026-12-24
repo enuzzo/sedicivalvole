@@ -51,7 +51,24 @@ test('the session cache warms a page by release and everything else by its plain
  const caches={open:async name=>{if(!stores.has(name))stores.set(name,store());return stores.get(name);},keys:async()=>[],delete:async()=>true};
  const fetch=async request=>{const url=typeof request==='string'?request:request.url;asked.push(url);return url.includes('/assets/release-')?Response.json({schema:1,key,assets}):new Response(body);};
  const worker=buildSync({entryPoints:[new URL('../src/session/cache-worker.js',import.meta.url).pathname],bundle:true,write:false,format:'iife',target:'es2021'}).outputFiles[0].text;
- vm.runInNewContext(worker,{self,caches,fetch,URL,Request,Response,crypto,Uint8Array,Date,Map,Set,Promise});
+ vm.runInNewContext(worker,{self,caches,fetch,URL,Request,Response,crypto,Uint8Array,Date,Map,Set,Promise,setTimeout,clearTimeout});
  let done;listeners.message({data:{type:'BIND_ASSET_CACHE',key,warm:assets.map(item=>item.path)},source:client,ports:[],waitUntil:promise=>{done=promise;}});await done;
  assert.deepEqual(asked.slice(1),[`${origin}/third-party/drivey/sedicivalvole.html?cache-build=${key}`,`${origin}/third-party/drivey/js/Drivey.js`]);
+});
+test('a file whose download stalls is asked for again, not waited for by every request',async()=>{
+ const key='20261224-1100.abcdef0',origin='https://fixture.test',path='/engine-audio/bank.svf',listeners={},limits=[];let asked=0;
+ const body='bank',sha256=Buffer.from(await crypto.subtle.digest('SHA-256',Buffer.from(body))).toString('hex');
+ const stores=new Map(),name=value=>typeof value==='string'?value:value.url;
+ const store=()=>{const entries=new Map();return{match:async id=>entries.get(name(id))?.clone(),put:async(id,value)=>{entries.set(name(id),value);},keys:async()=>[],delete:async()=>true};};
+ const client={id:'one',url:`${origin}/?cache-build=${key}`,visibilityState:'visible'};
+ const self={location:{origin},addEventListener:(type,listener)=>{listeners[type]=listener;},clients:{get:async()=>client,matchAll:async()=>[client],claim(){}}};
+ const fetch=async request=>{const url=typeof request==='string'?request:request.url;if(url.includes('/assets/release-'))return Response.json({schema:1,key,assets:[{path,sha256,bytes:body.length}]});return ++asked===1?new Promise(()=>{}):new Response(body);};
+ const worker=buildSync({entryPoints:[new URL('../src/session/cache-worker.js',import.meta.url).pathname],bundle:true,write:false,format:'iife',target:'es2021'}).outputFiles[0].text;
+ vm.runInNewContext(worker,{self,caches:{open:async id=>{if(!stores.has(id))stores.set(id,store());return stores.get(id);},keys:async()=>[],delete:async()=>true},fetch,URL,Request,Response,crypto,Uint8Array,Date,Map,Set,Promise,setTimeout:(run,ms)=>{limits.push({run,ms});return limits.length;},clearTimeout(){}});
+ let bound;listeners.message({data:{type:'BIND_ASSET_CACHE',key},source:client,ports:[],waitUntil:promise=>{bound=promise;}});await bound;
+ const get=()=>{let answer;listeners.fetch({request:new Request(origin+path),clientId:'one',respondWith:value=>{answer=value;},waitUntil(){}});return answer;};
+ const settle=()=>new Promise(resolve=>setTimeout(resolve,20));
+ void get();await settle();void get();await settle();assert.equal(asked,1,'two requests share one download');
+ assert.equal(limits[0].ms,25000);limits[0].run();
+ assert.equal(await (await get()).text(),body);assert.equal(asked,2);
 });
