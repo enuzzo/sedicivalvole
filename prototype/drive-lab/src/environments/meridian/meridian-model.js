@@ -35,6 +35,10 @@ export const MERIDIAN_TRAVEL_LENGTH = 220;
  */
 export const MERIDIAN_IDLE_RATE = 0.045;
 
+/** World units of road per unit of corridor time: about 1.7 portals a second at
+ *  the road ceiling, slow enough that each one is still seen to pass. */
+export const MERIDIAN_ROAD_RATE = 38;
+
 /** Near-field pin. Displacement is measured relative to this depth so the
  *  geometry closest to the camera stays anchored at the origin. */
 export const MERIDIAN_PIN_PROGRESS = 0.015;
