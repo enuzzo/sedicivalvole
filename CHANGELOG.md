@@ -1311,3 +1311,5 @@ No dated releases exist yet.
 - 2026-12-24 02:00 `[e5e0c2c]`: Drivey starts in a browser that refuses storage: our host page lends it a temporary one, upstream files unchanged. Not published.
 
 - 2026-12-24 10:38 `[7b311ba]` `build 20261224-1030.7b311ba`: Published the hostile review fixes. 51 files / 6,932,578 bytes uploaded; canonical files match the local build except Drivey's host page, still cached by the provider; two tracks, Air Atlas and Veduta checked live. Rollback tag `pre-hostile-20261224`. Correction to the review: Veduta's credits are whole on a real phone, no change needed.
+
+- 2026-12-24 14:20 `[222fe31]`: New visual BASALT 12, a stone field moved by the music and the road, and every other visual refined except Veduta: Aperture, Meridian, Vertigo, Drivey, PRTCL, Gradient, Atlas and Air Atlas. The owner kept all the new versions from a before/after page, with the second version of Chromatic Silk. Maps now follow LIGHT and DARK, the Atlas car stays above nearby places, and Drivey's host page has an address per release. One record per visual in `docs/VISUAL-*-2026-12-24.md`.
