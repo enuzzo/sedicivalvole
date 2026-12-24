@@ -17,6 +17,8 @@ registered studies and `shaderGradientResponse` are unchanged, and so is the LAB
 - Colours are written each frame, scaled to the height the fold reaches: hollows land on one theme colour, crests on the
   other. Pairs of similar light (Pearl, Graphite, Mint) receive added relief.
 - Silk's hues are led 60% of the way back to the palette. Its target is 0.9 scale without multisampling.
+- Silk's white dots are gone. The upstream cosmic shader adds stars thinner than one sample; the halftone used to hide
+  them. The finish levels a sample that outshines its neighbours two texels away in all three channels at once.
 - Onsets attack in 50 ms and release in 240 ms; the field's rotation follows a critically damped spring.
 - Silk's sphere shares its corners: the same triangles at the same positions, 44,220 stored vertices instead of 253,500.
 - The Canvas2D fallback uses the same hollow and crest colours.

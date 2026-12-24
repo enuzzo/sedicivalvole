@@ -5,6 +5,7 @@
 //   node qa/scripted-field.mjs film   the ten-second tour as <out>/<kind>-<tag>.mp4, 30 frames/s (needs ffmpeg)
 //   node qa/scripted-field.mjs gpu    GPU ms per frame from timer queries, draws and vertices, at fixed moments
 //   node qa/scripted-field.mjs fill   PRTCL sprite pixels shaded per frame, in screens of the canvas (overdraw; saturates at 85 layers)
+//   node qa/scripted-field.mjs dots   isolated bright pixels per frame, over --count frames; --without "<glsl>" zeroes one vec3 term of a shader to find a cause
 //   node qa/scripted-field.mjs pace   frames/s and longest gap in real time under --throttle 6
 //
 // Kinds: frequency, axiom, japanese-mist, acid-orchard, chromatic-silk. 773 x 601 at --dpr 1.53. `--root` runs this
@@ -36,6 +37,11 @@ async function open(kind, { theme = 'red', clock = 'hand', extra = '' } = {}) {
   const context = await browser.newContext({ viewport: { width: 773, height: 601 }, deviceScaleFactor: dpr });
   const page = await context.newPage();
   await page.route(/send-diagnostic|session-report|google-analytics|googletagmanager/, route => route.abort());
+  await page.addInitScript(term => {
+    if (!term) return;
+    const { shaderSource } = WebGL2RenderingContext.prototype;
+    WebGL2RenderingContext.prototype.shaderSource = function (shader, text) { if (text.includes(term)) window.qaTermFound = true; return shaderSource.call(this, shader, text.replaceAll(term, 'vec3(0.0)')); };
+  }, option('without', ''));
   await page.addInitScript(fill => {
     if (fill) {
       // Every shaded sprite pixel adds 3/255, discarded or not; the page's own blending is overruled.
@@ -146,6 +152,28 @@ try {
         return { megapixels: Math.round(sum / 3 / 1e4) / 100, screens: Math.round(sum / 3 / (w * h) * 100) / 100, deepest: peak / 3, canvas: `${w}x${h}` };
       }, { at, options });
       console.log(JSON.stringify({ tag, kind, state: name, ...row })); await context.close();
+    }
+  } else if (mode === 'dots') {
+    for (const kind of kinds) for (const theme of list('themes', 'red')) for (const name of list('states', 'rest,s40,s90,s130,brake,curve,beat,silent')) {
+      const { context, page } = await open(kind, { theme }), { at, ...options } = STATES[name];
+      await play(page, 'hold', 0, at - 1 / 60, options);
+      const row = await page.evaluate(({ at, options, count }) => {
+        const { gl } = window.qaDraws, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, data = new Uint8Array(w * h * 4), dots = [], ring = [];
+        for (let a = 0; a < 8; a++) ring.push((Math.round(Math.sin(a * Math.PI / 4) * 4) * w + Math.round(Math.cos(a * Math.PI / 4) * 4)) * 4);
+        for (let frame = 0; frame < count; frame++) {
+          window.qaField.drive('hold', at + frame / 60, options); window.qaStep(1000 / 60);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+          let found = 0;
+          // A dot stands at least 24 levels above everything four pixels away; its neighbours are not counted again.
+          for (let y = 5; y < h - 5; y++) for (let x = 5; x < w - 5; x++) {
+            const i = (y * w + x) * 4;
+            for (let c = 0; c < 3; c++) if (ring.every(step => data[i + c] > data[i + step + c] + 24)) { found++; x += 3; break; }
+          }
+          dots.push(found);
+        }
+        return { dots: dots.reduce((a, b) => a + b, 0) / count, most: Math.max(...dots), termFound: window.qaTermFound };
+      }, { at, options, count: Number(option('count', 1)) });
+      console.log(JSON.stringify({ tag, kind, theme, state: name, ...row })); await context.close();
     }
   } else if (mode === 'pace') {
     for (const kind of kinds) {

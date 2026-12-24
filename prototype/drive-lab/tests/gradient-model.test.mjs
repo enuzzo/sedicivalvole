@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
@@ -244,10 +245,20 @@ test("Silk shares the corners of the upstream sphere without moving a triangle",
 test("one finishing pass replaces the upstream grain chain and is released with the field", () => {
   assert.match(fieldSource, /grain="off"/);
   assert.match(fieldSource, /<GradientFinish /);
-  assert.equal([...finishSource.matchAll(/texture\(/g)].length, 1);
+  // One read for every study, and four neighbours that only the dust test takes.
+  assert.equal([...finishSource.matchAll(/texture\(/g)].length, 5);
+  assert.match(finishSource, /if \(u_dust > 0\.5\) field = withoutDust\(field\);/);
   assert.match(finishSource, /HalfFloatType/);
   assert.match(finishSource, /pass\.target\.dispose\(\)/);
   assert.match(finishSource, /pass\.material\.dispose\(\)/);
+});
+
+test("only the cosmic study, whose upstream shader draws sub-pixel stars, is cleared of dust", () => {
+  const dusted = [...finishSource.matchAll(/^  (\w+): Object\.freeze\(\{.*dust: true/gm)].map((match) => match[1]);
+  assert.deepEqual(dusted, ["sphere"]);
+  // When upstream stops adding stars, this pass and its four reads can go.
+  const folder = new URL("../node_modules/@shadergradient/react/dist/", import.meta.url);
+  assert.ok(readdirSync(folder).some((name) => name.endsWith(".mjs") && readFileSync(new URL(name, folder), "utf8").includes("particleGlow * 2.0")));
 });
 
 test("the canvas owns the panel's pixels up to 1.6 and never changes density on its own", () => {

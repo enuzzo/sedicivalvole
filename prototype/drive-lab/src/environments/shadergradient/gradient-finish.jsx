@@ -18,6 +18,7 @@ uniform vec3 u_glow;
 uniform float u_reveal;
 uniform float u_grade;
 uniform float u_grain;
+uniform float u_dust;
 uniform vec3 u_hollow;
 uniform vec3 u_crest;
 
@@ -41,8 +42,23 @@ vec3 inPalette(vec3 colour) {
   return mix(colour, home * light / max(dot(home, LIGHT), 0.04), u_grade);
 }
 
+// The cosmic shader scatters stars thinner than one sample: each lights a single
+// pixel and reads as dust. Compare with the second brightest of four neighbours two
+// texels away, as far as a filtered dot reaches: an edge or a ridge has two on its
+// own side. A star lifts all three channels at once, so a fold's own colour passes.
+vec4 withoutDust(vec4 field) {
+  vec2 reach = 2.0 / vec2(textureSize(u_field, 0));
+  vec3 right = texture(u_field, v_uv + vec2(reach.x, 0.0)).rgb, left = texture(u_field, v_uv - vec2(reach.x, 0.0)).rgb;
+  vec3 above = texture(u_field, v_uv + vec2(0.0, reach.y)).rgb, below = texture(u_field, v_uv - vec2(0.0, reach.y)).rgb;
+  vec3 second = max(min(max(right, left), max(above, below)), max(min(right, left), min(above, below)));
+  vec3 excess = field.rgb - second;
+  float star = smoothstep(0.002, 0.012, min(excess.r, min(excess.g, excess.b)));
+  return vec4(field.rgb - excess * star, field.a);
+}
+
 void main() {
   vec4 field = texture(u_field, v_uv);
+  if (u_dust > 0.5) field = withoutDust(field);
   vec2 centred = v_uv - vec2(0.5, 0.52);
   vec3 ground = u_ground + u_glow * exp(-dot(centred, centred) * 5.0);
   vec3 colour = withinRange(inPalette(field.rgb / max(field.a, 0.004)));
@@ -61,13 +77,13 @@ function resolvableSamples(gl) {
   return Math.min(2, offered?.[0] ?? 0);
 }
 
-/** How each study is finished: hue led home, grain, size of the scene target, two samples per pixel. */
+/** How each study is finished: hue led home, grain, size of the scene target, two samples per pixel, isolated dots removed. */
 export const GRADIENT_FINISH = Object.freeze({
-  waterPlane: Object.freeze({ grade: 0, grain: 1, scale: 1, smooth: true }),
+  waterPlane: Object.freeze({ grade: 0, grain: 1, scale: 1, smooth: true, dust: false }),
   // The upstream plane is one segment wide; its long strips hatch faintly without more grain.
-  plane: Object.freeze({ grade: 0, grain: 2.4, scale: 1, smooth: true }),
+  plane: Object.freeze({ grade: 0, grain: 2.4, scale: 1, smooth: true, dust: false }),
   // The cosmic shader is heavy and its mesh dense: multisampling would shade it again on every triangle edge.
-  sphere: Object.freeze({ grade: 0.6, grain: 1, scale: 0.9, smooth: false }),
+  sphere: Object.freeze({ grade: 0.6, grain: 1, scale: 0.9, smooth: false, dust: true }),
 });
 
 /**
@@ -78,7 +94,7 @@ export const GRADIENT_FINISH = Object.freeze({
  */
 export function GradientFinish({ stops, type }) {
   const gl = useThree((state) => state.gl);
-  const { grade, grain, scale, smooth } = GRADIENT_FINISH[type];
+  const { grade, grain, scale, smooth, dust } = GRADIENT_FINISH[type];
   const pass = useMemo(() => {
     const wide = gl.extensions.has("EXT_color_buffer_float") || gl.extensions.has("EXT_color_buffer_half_float");
     const target = new THREE.WebGLRenderTarget(1, 1, {
@@ -102,6 +118,7 @@ export function GradientFinish({ stops, type }) {
         u_reveal: { value: 0 },
         u_grade: { value: 0 },
         u_grain: { value: 1 },
+        u_dust: { value: 0 },
         u_hollow: { value: new THREE.Vector3() },
         u_crest: { value: new THREE.Vector3() },
       },
@@ -130,6 +147,7 @@ export function GradientFinish({ stops, type }) {
     uniforms.u_reveal.value = rise * rise * (3 - 2 * rise);
     uniforms.u_grade.value = grade;
     uniforms.u_grain.value = grain;
+    uniforms.u_dust.value = dust ? 1 : 0;
     uniforms.u_hollow.value.fromArray(stops.hollow);
     uniforms.u_crest.value.fromArray(stops.crest);
     uniforms.u_ground.value.fromArray(stops.hollow).multiplyScalar(0.4);
