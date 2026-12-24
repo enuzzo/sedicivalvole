@@ -144,7 +144,7 @@ async function launch(page, { music = 'Mute', visual = 'Aperture', engine = fals
   await page.locator('.app.phase-running').waitFor();
 }
 const car = (page, change) => page.evaluate(value => Object.assign(window.qaCar, value), change);
-const VISUALS = ['Aperture', 'Vertigo', 'Meridian', 'Atlas', 'Air Atlas', 'Veduta', 'Drivey', 'PRTCL', 'Gradient'];
+const VISUALS = ['Aperture', 'Vertigo', 'Meridian', 'Atlas', 'Air Atlas', 'Veduta', 'Drivey', 'PRTCL', 'Gradient', 'Basalt'];
 /** Through the real library, by keyboard: no waiting for pointer stability on a busy machine. */
 async function choose(page, visual) {
   await page.keyboard.press('Tab'); await page.locator('.environment-control').press('Enter');
@@ -207,7 +207,7 @@ const ATTACKS = {
     const bad = [{ speed: NaN }, { speed: -40 }, { speed: Infinity }, { speed: 1e9 }, { speed: null }, { speed: '12' }, { accuracy: NaN }, { accuracy: -1 }, { accuracy: 9999.99 }, { accuracy: null }, { heading: NaN }, { heading: null }, { heading: -720 }, { heading: 1e12 },
       { latitude: NaN, longitude: NaN }, { latitude: 91, longitude: 181 }, { latitude: 0, longitude: 0 }, { latitude: 89.99, longitude: 0 }, { latitude: -16.5, longitude: 179.9999, heading: 90, speed: 60 }, { altitude: 1e9 }, { fail: 1 }, { fail: 2 }, { fail: 3 }, { on: false }];
     const good = { latitude: 45.4642, longitude: 9.19, heading: 90, speed: 20, accuracy: 5, altitude: null, fail: 0, on: true };
-    for (const visual of ['Veduta', 'Atlas', 'Aperture', 'Meridian', 'PRTCL', 'Air Atlas']) {
+    for (const visual of ['Veduta', 'Atlas', 'Aperture', 'Meridian', 'PRTCL', 'Basalt', 'Air Atlas']) {
       await choose(page, visual);
       for (const change of bad) {
         const before = errors.length; await car(page, change); await page.waitForTimeout(450);

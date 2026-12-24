@@ -88,7 +88,8 @@ the product remains experimental.
   trial, plus the
   passenger destinations DISCOVER and STATS FOR NERDS. Aperture, Meridian and
   PRTCL bend with fresh, trusted GPS heading and return to neutral on loss or
-  reduced motion; in Play the Road they also answer the beat. [Visuals](agent-guide/visuals.md).
+  reduced motion; in Play the Road they also answer the beat. BASALT 12, a field of
+  stone columns, is implemented and not yet published: [Basalt](VISUAL-BASALT-2026-12-24.md). [Visuals](agent-guide/visuals.md).
 - **Play the Road.** JUNCTION (sampled Jungle), FRACTURE (one song played by a
   computed band, `84–130 BPM`, with verse and chorus above `66 km/h`; the owner's
   December 23 choice, which replaces the no-lead, `162–176 BPM` contract) and NIGHTSHIFT (sampled

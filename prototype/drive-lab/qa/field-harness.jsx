@@ -6,7 +6,7 @@
 // index.html as an entry, so this page never reaches a build or a deployment.
 //
 // Query parameters:
-//   env    aperture | meridian | drivey | prtcl
+//   env    aperture | meridian | drivey | prtcl | basalt
 //                                               (default: meridian)
 //   speed  held km/h                            (default: 0)
 //   theme  pearl | graphite | red | blue | silver
@@ -38,6 +38,8 @@ const FIELDS = {
     .then((module) => ({ default: module.DriveyField }))),
   prtcl: lazy(() => import("../src/environments/prtcl/prtcl-field.jsx")
     .then((module) => ({ default: module.PrtclField }))),
+  basalt: lazy(() => import("../src/environments/basalt/basalt-field.jsx")
+    .then((module) => ({ default: module.BasaltField }))),
 };
 
 const parameters = new URLSearchParams(window.location.search);

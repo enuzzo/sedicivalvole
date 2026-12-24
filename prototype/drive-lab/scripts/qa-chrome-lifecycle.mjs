@@ -86,7 +86,7 @@ export async function auditChrome(page, output) {
     check(`Discover real names wrap, no numbers or player ${appearance}`);
     await page.getByRole('button', { name: 'CLOSE', exact: true }).click(); await resting(`Discover close ${appearance}`);
   }
-  for (const name of ['Aperture','Vertigo','Meridian','Atlas','Drivey','PRTCL','Gradient']) {
+  for (const name of ['Aperture','Vertigo','Meridian','Atlas','Drivey','PRTCL','Gradient','Basalt']) {
     await chooseVisual(name);
     await wake(); await page.locator('.environment-control').click();
     assert.equal(await page.locator('.now-playing-dock').count(), 0);

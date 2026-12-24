@@ -135,6 +135,7 @@ import { DEFAULT_GENRE_ID, getScoreGenre, SCORE_GENRES, SCORE_STATUS, readyScore
 import { SplashSignalGate } from "./splash-signal-gate.jsx";
 import { Interstate7Field } from "./interstate-7-field.jsx";
 import { MeridianField } from "./environments/meridian/meridian-field.jsx";
+import { BasaltField } from "./environments/basalt/basalt-field.jsx";
 import { DriveyField } from "./environments/drivey/drivey-field.jsx";
 import { PrtclField } from "./environments/prtcl/prtcl-field.jsx";
 import {
@@ -3698,7 +3699,7 @@ export function App() {
       status: roadInputStatusRef.current.label,
       speedSource: sourceRef.current === "GPS" ? "GPS" : "Demo",
       headingConsumer: experienceModeRef.current !== "engine"
-        && ["aperture", "meridian", "prtcl"].includes(environmentIdRef.current)
+        && ["aperture", "meridian", "prtcl", "basalt"].includes(environmentIdRef.current)
         ? `${environmentIdRef.current}-curve` : "none",
       accelerationConsumers: "gps-speed-derivative",
     },
@@ -4035,6 +4036,19 @@ export function App() {
               getLiveSignal={getLiveSignal}
               speed={speed}
               theme={theme}
+              reducedMotion={reducedMotion}
+              effect={activeEffect}
+              onRenderer={setRenderer}
+              onFrame={recordRenderedFrame}
+              onRuntimeError={handleEnvironmentError}
+            />
+          ) : environment.renderer === "basalt" ? (
+            <BasaltField
+              getMotionSample={getGpsCurveMotion}
+              getLiveSignal={getLiveSignal}
+              speed={speed}
+              theme={theme}
+              appearance={appearanceResolution.appearance}
               reducedMotion={reducedMotion}
               effect={activeEffect}
               onRenderer={setRenderer}

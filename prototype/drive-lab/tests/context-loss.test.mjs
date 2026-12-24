@@ -56,6 +56,7 @@ test("every WebGL visual hears its own lost context", async () => {
     "environments/meridian/meridian-field.jsx", "environments/prtcl/prtcl-field.jsx",
     "environments/atlas/atlas-field.jsx", "environments/radar/air-atlas-field.jsx",
     "environments/veduta/veduta-field.jsx", "environments/shadergradient/shadergradient-field.jsx",
+    "environments/basalt/basalt-field.jsx",
   ];
   for (const field of fields) {
     const source = await readFile(new URL(`../src/${field}`, import.meta.url), "utf8");

@@ -16,7 +16,7 @@ const jsonFile = args.includes("--json") ? args[args.indexOf("--json") + 1] : nu
 const ALL = ["dsp", "brake", "tap", "frames", "soak"];
 const chosen = args.filter((arg) => ALL.includes(arg));
 const parts = chosen.length ? chosen : ALL.slice(0, 4);
-const visuals = (process.env.QA_VISUALS || "Aperture,Vertigo,Meridian,Drivey,Prtcl,Gradient").split(",");
+const visuals = (process.env.QA_VISUALS || "Aperture,Vertigo,Meridian,Drivey,Prtcl,Gradient,Basalt").split(",");
 const soakSeconds = Number(process.env.QA_SOAK_SECONDS) || 180;
 const result = { url: base };
 const round = (value, digits = 1) => (Number.isFinite(value) ? Number(value.toFixed(digits)) : null);
