@@ -44,7 +44,7 @@ function fixture({ fail = false, manual = false, worklet = false, workletFailure
     parameters = new Map(["rpm", "load", "boost", "active", "events"].map(key => [key, new Param()]));
     messages = []; disconnected = false; closed = false;
     constructor(audioContext, name, options) {
-      assert.equal(name, "sedicivalvole-engine"); assert.equal(options.numberOfInputs, 0);
+      assert.match(name, /^sedicivalvole-(engine|combustion)$/); assert.equal(options.numberOfInputs, 0);
       this.options = options; audioContext.voices.push(this);
       this.port = { postMessage: message => this.messages.push(message), close: () => { this.closed = true; } };
     }
@@ -53,7 +53,7 @@ function fixture({ fail = false, manual = false, worklet = false, workletFailure
   }
   const document = { ...eventSurface(), visibilityState: "visible" }, window = eventSurface();
   const exports = {};
-  const sandbox = { exports, module: { exports }, console, crypto: webcrypto, AbortController, performance: { now: () => time },
+  const sandbox = { exports, module: { exports }, console, crypto: webcrypto, AbortController, DOMException, performance: { now: () => time },
     document, window, navigator: { onLine: true }, AudioWorkletNode: MockAudioWorkletNode,
     setInterval: fn => { const id = ++serial; timers.set(id,{fn,interval:true}); return id; },
     clearInterval: id => timers.delete(id), setTimeout: (fn, delay) => { const id = ++serial; timers.set(id,{fn,delay}); return id; }, clearTimeout: id => timers.delete(id),
@@ -766,4 +766,74 @@ test("automatic idle blips vary their pause and their peak after the first gestu
   assert.ok(pauses.every(p=>p>=3.95&&p<=7.55),pauses.join());
   assert.ok(Math.max(...pauses)-Math.min(...pauses)>1.5);
   assert.ok(peaks.every(p=>p>=830&&p<=1201));assert.ok(Math.max(...peaks)-Math.min(...peaks)>150);
+});
+
+const started = (f) => f.events.filter(({ type }) => type === "engine.ignition.started").length;
+const parkedStart = async (options = {}) => {
+  const f = fixture({ worklet: true, ...options });
+  f.runtime.setEnabled(true); await f.runtime.load("v8-crossplane");
+  return f;
+};
+
+test("a combustion engine loaded while parked cranks once, then hands over to its own idle", async () => {
+  const f = await parkedStart(); const asset = f.profiles.find(({ id }) => id === "v8-crossplane").voice.start;
+  f.tick(); assert.equal(started(f), 1); assert.equal(f.context.sources.length, 1); assert.equal(f.runtime.getState().starting, true);
+  assert.equal(f.runtime.getState().rpm, 240, "the dial shows the starter motor");
+  while (f.context.currentTime < asset.catch + 0.2) f.tick();
+  assert.ok(f.runtime.getState().rpm > 1500, "the first burns flare the dial");
+  while (f.context.currentTime < asset.end + 0.2) f.tick();
+  assert.equal(f.runtime.getState().starting, false);
+  assert.ok(f.runtime.getState().rpm < 1300, "and it settles at idle");
+  for (let i = 0; i < 40; i++) f.tick();
+  assert.equal(started(f), 1); f.runtime.destroy();
+});
+test("no start sound on the move, while hidden, or for a voice without one", async () => {
+  const moving = fixture({ worklet: true }); moving.evidence.speedKmh = 40; moving.runtime.setEnabled(true); await moving.runtime.load("v8-crossplane"); moving.tick(); moving.tick();
+  assert.equal(started(moving), 0); assert.equal(moving.context.sources.length, 0); moving.runtime.destroy();
+  const hidden = fixture({ worklet: true }); hidden.document.visibilityState = "hidden"; hidden.runtime.setEnabled(true); await hidden.runtime.load("v8-crossplane"); hidden.tick();
+  assert.equal(started(hidden), 0); hidden.runtime.destroy();
+  const electric = fixture({ worklet: true }); electric.runtime.setEnabled(true); await electric.runtime.load("mono"); electric.tick();
+  assert.equal(started(electric), 0); electric.runtime.destroy();
+});
+test("pulling away, revving, muting or leaving cuts the start short and frees the voice", async () => {
+  const actions = {
+    "pulling away": (f) => { f.evidence.speedKmh = 6; f.tick(); },
+    revving: (f) => { assert.equal(f.runtime.setRevHeld(true), true); },
+    muting: (f) => f.runtime.setEnabled(false),
+    leaving: (f) => f.runtime.unload(),
+    "another engine": (f) => f.runtime.load("mono"),
+  };
+  for (const [name, act] of Object.entries(actions)) {
+    const f = await parkedStart(); f.tick(); f.tick(); const [source] = f.context.sources; const scheduledEnd = source.stopped;
+    await act(f);
+    assert.ok(source.stopped < scheduledEnd, `${name} leaves the starter running`);
+    assert.equal(f.runtime.getState().starting, false, name); f.runtime.destroy();
+  }
+});
+test("a start waits for the first speed, and never cranks in a car last seen moving", async () => {
+  const blind = async (wasMoving) => { const f = fixture({ worklet: true }); Object.assign(f.evidence, { speedKmh: null, wasMoving }); f.runtime.setEnabled(true); await f.runtime.load("v8-crossplane"); f.tick(); return f; };
+  const parked = await blind(false); assert.equal(started(parked), 0, "it does not guess");
+  parked.evidence.speedKmh = 0; parked.tick(); assert.equal(started(parked), 1); parked.runtime.destroy();
+  const launched = await blind(false); launched.evidence.speedKmh = 118; launched.tick(); launched.tick();
+  assert.equal(started(launched), 0, "the first fix was a motorway"); launched.runtime.destroy();
+  const noFix = await blind(false); const from = noFix.context.currentTime;
+  while (noFix.context.currentTime < from + 2) noFix.tick();
+  assert.equal(started(noFix), 1, "without any speed it does not wait for ever"); noFix.runtime.destroy();
+  const back = await blind(true); for (let i = 0; i < 60; i++) back.tick();
+  assert.equal(started(back), 0, "music to engine on the move"); back.runtime.destroy();
+});
+test("a start cut short fades from the level that sounds, without a step", async () => {
+  const f = await parkedStart(); f.tick(); f.tick();
+  f.evidence.speedKmh = 6; f.tick();
+  // The starter and the voice both: held, pinned to a value at that instant, then ramped.
+  const cut = f.context.gains.filter(({ gain }) => gain.events.slice(-3).map(([kind]) => kind).join() === "hold,set,ramp");
+  assert.equal(cut.length, 2);
+  for (const { gain } of cut) { const [held, pinned, ramp] = gain.events.slice(-3); assert.equal(pinned[2], held[1]); assert.ok(ramp[2] > pinned[2]); }
+  f.runtime.destroy();
+});
+test("an engine whose start or grains cannot be fetched still runs", async () => {
+  const f = await parkedStart({ fail: true }); f.tick();
+  assert.equal(f.runtime.getState().status, "ready"); assert.equal(started(f), 0);
+  const mix = f.context.voices.length; assert.equal(mix, 1); f.runtime.destroy();
+  assert.equal([...f.timers.values()].filter(({ interval }) => interval).length, 0);
 });

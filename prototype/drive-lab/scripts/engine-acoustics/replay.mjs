@@ -4,6 +4,7 @@
 // model fed with GPS callbacks, the combustion synthesizer rendering what the
 // runtime scheduled, then the master gain and a model of the master compressor
 // with the runtime's own settings. A QA instrument, not car acceptance.
+import { existsSync, readFileSync } from "node:fs";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -60,9 +61,17 @@ export async function loadEngineSources(root) {
   });
   const { CombustionEngine } = await import(pathToFileURL(`${root}/src/engine/combustion/dsp.js`).href);
   const { COMBUSTION_ENGINES } = await import(pathToFileURL(`${root}/src/engine/combustion/engines.js`).href);
+  // The generated grains, when this tree has them. The start sound is left out: it is a recording, not a drive.
+  const manifest = `${root}/src/engine/combustion/foley-assets.json`;
+  let bank = null;
+  if (existsSync(manifest)) {
+    const { parseFoleyBank } = await import(pathToFileURL(`${root}/src/engine/combustion/foley.js`).href);
+    const bytes = readFileSync(`${root}/public${JSON.parse(readFileSync(manifest, "utf8")).bank.url}`);
+    bank = parseFoleyBank(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+  }
   const code = bundled.outputFiles[0].text, exports = {}, module = { exports };
   vm.runInNewContext(code, { module, exports, console });
-  const sources = { code, CombustionEngine, COMBUSTION_ENGINES, ENGINE_PROFILES: module.exports.ENGINE_PROFILES, boostDemand: module.exports.boostDemand };
+  const sources = { code, bank, CombustionEngine, COMBUSTION_ENGINES, ENGINE_PROFILES: module.exports.ENGINE_PROFILES, boostDemand: module.exports.boostDemand };
   sourceCache.set(root, sources);
   return sources;
 }
@@ -109,6 +118,7 @@ export async function replayDrive(sources, { profileId, gps, seconds, candidate 
   const [limiter] = compressors, master = gains[0], voiceGain = voice.target;
   const compressor = createCompressorModel(Object.fromEntries(["threshold", "knee", "ratio", "attack", "release"].map(key => [key, limiter[key].value])));
   const engine = new sources.CombustionEngine(RATE, { ...sources.COMBUSTION_ENGINES[voice.options.processorOptions.engine], ...voice.options.processorOptions.overrides });
+  if (sources.bank) engine.setFoley(sources.bank);
   const left = new Float32Array(BLOCK), right = new Float32Array(BLOCK), params = voice.parameters;
   const output = new Float32Array(Math.ceil(seconds * RATE));
   const rows = [];

@@ -1,5 +1,6 @@
 import { CombustionEngine } from "./dsp.js";
 import { combustionEngine } from "./engines.js";
+import { parseFoleyBank } from "./foley.js";
 
 // Same parameter contract as the earlier procedural voice, so the runtime drives
 // both identically: virtual acoustic rpm/load/boost, plus active and events.
@@ -18,7 +19,13 @@ class CombustionProcessor extends AudioWorkletProcessor {
     const { engine, overrides } = options.processorOptions ?? {};
     this.engine = new CombustionEngine(sampleRate, { ...combustionEngine(engine), ...overrides });
     this.alive = true;
-    this.port.onmessage = event => { if (event.data === "dispose") this.alive = false; };
+    this.port.onmessage = event => {
+      if (event.data === "dispose") this.alive = false;
+      // The grains may arrive after the voice has started; it simply gains them.
+      else if (event.data?.type === "foley") {
+        try { this.engine.setFoley(parseFoleyBank(event.data.bank)); } catch { this.engine.setFoley(null); }
+      }
+    };
   }
   process(_inputs, outputs, params) {
     if (!this.alive) return false;

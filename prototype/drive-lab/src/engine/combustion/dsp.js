@@ -27,6 +27,8 @@
 // Gas temperature follows sustained load and sets the speed of sound in the
 // pipes, so their resonances drift upward as the engine works, as in a real car.
 
+import { Foley } from "./foley.js";
+
 const TAU = Math.PI * 2;
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 const finite = (x, fallback) => (Number.isFinite(x) ? x : fallback);
@@ -291,6 +293,7 @@ export class CombustionEngine {
     // Afterfire comes in clusters: a hard run recharges it, each pop spends it.
     this.popReady = 0;
     this.popCount = 0;
+    this.foley = null;
     this.crackArmed = false; this.lastCrack = -1;
     this.excite = 0; this.injector = 0;
     // Tip-in: a throttle snapped open fills the manifold and the first cycles bark.
@@ -397,6 +400,7 @@ export class CombustionEngine {
     const crack = Math.pow(clamp(this.exhaustAmp[i], 0, 1.5), 1.5);
     const jet = jetNoise(throttle) * (1 - (1 - (spec.refine?.jet ?? 1)) * throttle);
     this.burst[i] = crack * spec.pulse.grit * jet * density * (0.7 + 0.6 * random.next());
+    if (this.foley && !this.cut) this.foley.fire(i, clamp(this.exhaustAmp[i], 0, 1.4), throttle, clamp(rpm / spec.redlineRpm, 0, 1));
     const speed = clamp(rpm / spec.redlineRpm, 0.05, 1.2);
     this.displacementAmp[i] = spec.pulse.displacement * (0.55 + 0.45 * Math.sqrt(speed));
     this.gritAmp[i] = spec.pulse.grit * jet * (1 + 0.5 * random.gauss() * cov);
@@ -434,11 +438,21 @@ export class CombustionEngine {
     this.spool = 0; this.releaseEnvelope = 0; this.popReady = 0; this.crackArmed = true;
     for (let p = 1; p < 30; p += 5) this.pops[p] = 0;
     this.bangTimer = -1;
+    this.foley?.quiet();
+  }
+
+  /**
+   * Gives the voice its grains (./foley.js). They draw from their own random
+   * stream; without a bank every sample is the pure synthesizer's.
+   */
+  setFoley(bank) {
+    this.foley = bank ? new Foley(this.rate, bank, this.count, new Random((this.spec.seed ?? 0x5ed1c1a1) ^ 0x3c6ef372), this.spec.foley) : null;
   }
 
   firePop(bank, amp, brightness) { this.popReady *= 0.7; this.pop(bank, amp, brightness); }
 
   pop(bank, amp, brightness) {
+    if (this.foley?.shot("pop", amp)) { this.popCount++; return; }
     this.emit(bank, amp, 0.0012 + 0.0035 * (1 - brightness), 0.007);
   }
 
@@ -452,6 +466,7 @@ export class CombustionEngine {
   /** The backfire of a modified car: a big ignition that rings the whole system. */
   bang(size) {
     const amp = this.spec.overrun.bangLevel * size;
+    if (this.foley?.shot("bang", size)) { this.excite += 1.2 * size; this.popCount++; this.bangs++; return; }
     this.emit(0, amp, 0.0045 + 0.002 * this.random.next(), 0.016 + 0.008 * this.random.next());
     if (this.dualBank) this.emit(1, amp * 0.8, 0.004, 0.014);
     this.excite += 2.5 * size;
@@ -580,7 +595,10 @@ export class CombustionEngine {
         this.lastFiring[i] = fired;
         let a = fired - EXHAUST_OPENS; if (a < 0) a += 720;
         if (a < this.lastExhaust[i]) this.combust(i, rpm);
-        if (this.lastExhaust[i] < EXHAUST_SPAN && a >= EXHAUST_SPAN) excite += mech.valves * 0.5; // valve seats
+        if (this.lastExhaust[i] < EXHAUST_SPAN && a >= EXHAUST_SPAN) { // valve seats
+          excite += mech.valves * 0.5;
+          if (this.foley) this.foley.valve(i, this.throttle, clamp(rpm / spec.redlineRpm, 0, 1));
+        }
         this.lastExhaust[i] = a;
         let flow = 0;
         if (a < EXHAUST_SPAN) {
@@ -634,6 +652,9 @@ export class CombustionEngine {
         if (env < 1e-3 && thump < 1e-3) this.pops[p + 1] = 0;
       }
       const muffler = spec.muffler, valve = this.valve, revs = clamp(rpm / spec.redlineRpm, 0, 1);
+      const foley = this.foley;
+      // An afterfire burns inside the exhaust: half of it rings the pipes.
+      if (foley) { foley.step(); const inside = foley.pipe + 0.55 * foley.air; c0 += inside; c1 += inside; }
       for (let bank = 0; bank < 2; bank++) {
         const into = (bank ? c1 : c0) + (bank ? pop1 : pop0);
         const main = steepen > 0 ? this.mains[bank].stepSteep(into, steepen * this.throttle * (0.4 + 0.6 * revs)) : this.mains[bank].step(into);
@@ -702,6 +723,7 @@ export class CombustionEngine {
       const spread = spec.width;
       const ex0 = this.output[0], ex1 = this.output[1];
       let centre = induction + mechanical + forcedOut;
+      if (foley) centre += foley.mechanical + 0.6 * foley.air;
       if (thump > 0) {
         // Only torque returning to a turning engine: not idle, not a pedal snapped
         // from closed (the tip-in bark already owns that).
@@ -717,7 +739,7 @@ export class CombustionEngine {
       // Light load is lifted a little too, so town and lifts keep a voice.
       const light = 1 - throttle;
       const level = spec.gain * (0.72 + 0.28 * valve) * (1 + (spec.idleLift - 1) * idleness) * (1 + spec.lightLift * light * light) * (1 + spec.tipIn.level * this.tip)
-        * (1 + (refine?.lift ?? 0) * throttle * revs); // gives back the level that the removed noise carried
+        * (1 + (refine?.lift ?? 0) * throttle * revs) * (foley ? 1 + foley.trim * throttle : 1); // gives back the level that the removed noise carried
       l *= level; r *= level;
       this.dc[0] = this.subGuard[0].step(this.cabinGain[0].step(l));
       this.dc[2] = this.subGuard[1].step(this.cabinGain[1].step(r));

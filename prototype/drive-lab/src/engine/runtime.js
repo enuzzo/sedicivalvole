@@ -36,6 +36,12 @@ const hold = (param, when) => {
   else { const value = param.value; param.cancelScheduledValues(when); param.setValueAtTime(value, when); }
 };
 
+// Cancelling a future event leaves no point to ramp from: pin the value sounding
+// now, or the next ramp starts seconds back and arrives as a step.
+const pinNow = (param, now) => { const value = param.value; hold(param, now); param.setValueAtTime(value, now); };
+/** How long a start waits for the first speed: a car under way must not crank. */
+const IGNITION_SPEED_WAIT = 1.5;
+
 /** Original host orchestration around declared MIT engine-audio primitives. */
 export function createGeapsRuntime({ context, destination, motion, now = () => performance.now(), onEvent = () => {}, fetcher = fetch, allowManual = false, resolveProfile = engineProfile }) {
   const assetCache = fetcher === globalThis.fetch ? engineAssetCache : createEngineAssetCache({ fetcher });
@@ -57,6 +63,45 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
   let state = { status: "idle", profileId: "mono", rpm: 1000, gear: 1, shift: null, drive: 0, deceleration: 0, motion: "lost", trustedStationary: false, revving: false, decodedBytes: 0, error: null };
   let previousTime = context.currentTime, selectedAt = context.currentTime, shift = null;
   let quietStop = false;
+  // A combustion voice loaded in a car that stands still is started, not faded in.
+  let ignition = null;
+  const voiceMix = () => profile?.voice?.mix ?? 1;
+  const stopIgnition = (at = context.currentTime, fade = 0.12) => {
+    if (!ignition) return;
+    const { source, gain, playing } = ignition; ignition = null; state.starting = false;
+    if (playing) {
+      pinNow(gain.gain, at); gain.gain.linearRampToValueAtTime(0, at + fade);
+      try { source.stop(at + fade + 0.02); } catch {}
+    }
+    if (voice && !voice.failed) { pinNow(voice.gain.gain, at); voice.gain.gain.linearRampToValueAtTime(voiceMix(), at + fade); }
+  };
+  /** Decides a waiting ignition on the first live tick, then plays it through. */
+  function runIgnition(evidence, at) {
+    const moving = Number.isFinite(evidence.speedKmh) && Math.round(evidence.speedKmh) > 0;
+    if (moving || !voice || voice.failed || globalThis.document?.visibilityState === "hidden") { stopIgnition(at); return; }
+    if (!ignition.playing && !Number.isFinite(evidence.speedKmh)) {
+      // Changing mode or screen forgets the speed until the next fix: trust the last one known.
+      if (evidence.wasMoving) { stopIgnition(at); return; }
+      ignition.since ??= at;
+      if (at - ignition.since < IGNITION_SPEED_WAIT) return;
+    }
+    if (!ignition.playing) {
+      const { buffer, asset } = ignition, source = context.createBufferSource(), gain = context.createGain();
+      source.buffer = buffer; gain.gain.value = 0; source.connect(gain).connect(engineInput);
+      source.onended = () => { source.disconnect(); gain.disconnect(); };
+      gain.gain.setValueAtTime(asset.gain, at + 0.02);
+      gain.gain.setValueAtTime(asset.gain, at + 0.02 + asset.handoff);
+      gain.gain.linearRampToValueAtTime(0, at + 0.02 + asset.end);
+      hold(voice.gain.gain, at); voice.gain.gain.setValueAtTime(0, at + 0.02 + asset.handoff);
+      voice.gain.gain.linearRampToValueAtTime(voiceMix(), at + 0.02 + asset.end);
+      source.start(at + 0.02); source.stop(at + asset.end + 0.05);
+      ignition = { ...ignition, source, gain, playing: true, startedAt: at + 0.02 };
+      state.starting = true;
+      onEvent("engine.ignition.started", { profileId: profile.id });
+    }
+    const elapsed = at - ignition.startedAt;
+    if (elapsed >= ignition.asset.end) { ignition = null; state.starting = false; }
+  }
   let lastMotionKey = null;
   const manualAvailable = evidence => enabled && prepared() && context.state === "running"
     && globalThis.document?.visibilityState !== "hidden"
@@ -85,6 +130,7 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
   const setEnabled = (value) => {
     enabled = Boolean(value) && !disposed;
     if (!enabled) {
+      if (ignition?.playing) stopIgnition(context.currentTime, 0.04);
       releaseGestures(); state.trustedStationary = false; state.canRev = false; abort?.abort(); clearRetry(); generation++; requestedRevision++;
       clearInterval(timer); timer = null; state.status = prepared() ? "ready" : "idle";
       cancelShift();
@@ -183,6 +229,7 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
       voice.params.get("active").setValueAtTime(visible ? 1 : 0, at);
       voice.params.get("events").setValueAtTime(visible && (evidence.freshness === "fresh" || heldSince != null) ? 1 : 0, at);
     }
+    if (ignition) runIgnition(evidence, at);
     const elapsed = at - previousTime; previousTime = at;
     if (elapsed <= 0) return;
     if (elapsed > 0.5) {
@@ -258,6 +305,11 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
     if (decision) { manualGear = null; scheduleShift(decision, activeEvidence, at); }
     else applyContinuous(engine.rpm, demand, at);
     updateMaster(at, revving);
+    // The dial follows the start: cranking, the flare of the first burns, idle.
+    if (ignition?.playing) {
+      const t = at - ignition.startedAt - ignition.asset.catch;
+      state.rpm = Math.round(t < 0 ? 240 : idleRpm + (ignition.asset.flare ?? 1800) * Math.min(1, t / 0.12) * Math.exp(-Math.max(0, t - 0.12) / 0.45));
+    }
   }
   function load(profileId = "mono", options = {}) {
     abort?.abort();
@@ -278,7 +330,12 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
     state.status = "loading"; state.error = null;
     const next = allowManual ? resolveProfile(profileId) : engineProfile(profileId);
     const freshNodes = [];
-    let freshVoice = null;
+    let freshVoice = null, startSound = null;
+    // The start is a treat, never a gate: late or damaged, the voice fades in instead.
+    const loadStart = asset => Promise.race([
+      assetCache.read(asset, { signal: controller.signal }).then(bytes => context.decodeAudioData(bytes)).then(buffer => ({ asset, buffer }), () => null),
+      new Promise(resolve => setTimeout(resolve, 1500, null)),
+    ]);
     try {
       const assets = [];
       let decodedBytes = 0, transferMs = 0, decodeMs = 0, peakUnionBytes = state.decodedBytes;
@@ -327,7 +384,10 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
             controller.signal.addEventListener("abort", cancelled, { once: true });
             import("./procedural-voice.js").then(value => { controller.signal.removeEventListener("abort", cancelled); resolve(value); }, error => { controller.signal.removeEventListener("abort", cancelled); reject(error); });
           });
-          freshVoice = await module.prepareProceduralVoice(context, { ...next.voice, limiter: next.configuration.engine.limiter }, engineInput, controller.signal);
+          const { start, ...configuration } = next.voice;
+          startSound = !retry && start ? loadStart(start) : null;
+          freshVoice = await module.prepareProceduralVoice(context, { ...configuration, limiter: next.configuration.engine.limiter }, engineInput, controller.signal, (asset, options) => assetCache.read(asset, options));
+          startSound = await startSound;
         } else if (!assets.length) throw new Error("Engine synthesis requires AudioWorklet");
       }
       if (disposed || revision !== generation || controller.signal.aborted) { freshVoice?.stop(); return false; }
@@ -356,6 +416,8 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
         hold(old.gain.gain, context.currentTime); old.gain.gain.linearRampToValueAtTime(0, at + .06);
         setTimeout(() => { old.stop(); retiringVoices.delete(old); }, 160);
       }
+      if (ignition?.playing) { const old = ignition; ignition = null; pinNow(old.gain.gain, context.currentTime); old.gain.gain.linearRampToValueAtTime(0, at + .06); try { old.source.stop(at + .08); } catch {} }
+      ignition = null; state.starting = false;
       nodes = freshNodes;
       voice = freshVoice;
       if (voice) {
@@ -370,7 +432,9 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
           else state.status = "error";
         };
         voice.params.get("active").setValueAtTime(enabled ? 1 : 0, at);
-        voice.gain.gain.setValueAtTime(0, at); voice.gain.gain.linearRampToValueAtTime(next.voice.mix ?? 1, at + .08);
+        voice.gain.gain.setValueAtTime(0, at);
+        ignition = startSound;
+        if (!ignition) voice.gain.gain.linearRampToValueAtTime(next.voice.mix ?? 1, at + .08);
       }
       profile = next; voicing?.setVoicing(next.voicing, at); engine = new Engine(); engine.init(next.configuration.engine);
       engine.rpm = 1000; engine.omega = 1000 * 2 * Math.PI / 60;
@@ -436,7 +500,7 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
   return {
     load, setEnabled, releaseRev,
     unload() {
-      setEnabled(false); stopNodes(nodes); stopNodes([...retiringNodes]); retiringNodes.clear(); nodes = []; stopVoices();
+      setEnabled(false); ignition = null; stopNodes(nodes); stopNodes([...retiringNodes]); retiringNodes.clear(); nodes = []; stopVoices();
       engine = null; drivetrain = null; shift = null; manualGear = null;
       state = { ...state, status: "idle", decodedBytes: 0, bankBytes: 0, shift: null, error: null };
     },
@@ -444,6 +508,7 @@ export function createGeapsRuntime({ context, destination, motion, now = () => p
       if (!held) releaseRev();
       else if (manualAvailable(motion.snapshot(now())) && heldSince == null) {
         heldSince = now();
+        stopIgnition(context.currentTime, 0.08);
         // A combustion voice cuts and bounces off its own limiter; only the sample
         // voices need the phrase's authored rpm flutter.
         showOff.start(context.currentTime, engine.rpm, profile.configuration.engine.limiter, idleRpmFor(profile), { flutter: profile.voice?.model !== "combustion" });

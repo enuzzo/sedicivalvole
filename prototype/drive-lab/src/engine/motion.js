@@ -20,6 +20,8 @@ export function createEngineMotion() {
   // Last numeric GPS speed whatever its accuracy: continuity reference for speed-only samples.
   let lastSeen = null;
   let speedOnly = false;
+  // Survives a reset: the last accepted speed was not zero.
+  let wasMoving = false;
   const reset = (nextReason = "lifecycle") => {
     generation++; response.reset(); tracker.reset();
     last = null; raw = null; filtered = null; lastSeen = null; speedOnly = false;
@@ -79,7 +81,7 @@ export function createEngineMotion() {
       tracker.observe(rawSpeedKmh, measuredMs, reacquired);
       filtered = reacquired || filtered == null ? rawSpeedKmh : filtered + alpha * (rawSpeedKmh - filtered);
       if (rawSpeedKmh === 0) { zeroSince ??= measuredMs; zeros++; } else { zeroSince = null; zeros = 0; }
-      raw = rawSpeedKmh;
+      raw = rawSpeedKmh; wasMoving = Math.round(rawSpeedKmh) > 0;
       last = { source, sourceTime, acquisitionTime, receivedMs, measuredMs, driveInput, brakeHeld, reacquired, liveWatch };
       invalidated = false; reason = speedOnly ? "speed-only" : "accepted";
       return true;
@@ -104,7 +106,7 @@ export function createEngineMotion() {
         : last?.driveInput === "accelerator" ? 1 : clamp(0.15 + effectiveAcceleration / 2.5, 0, 1);
       return {
         generation, timestampPolicy: last?.liveWatch ? "live-watch-receipt" : "acquisition", source: last?.source ?? "unavailable", freshness, reason, ageMs: Number.isFinite(ageMs) ? ageMs : null,
-        rawSpeedKmh: Number.isFinite(raw) ? raw : null, speedKmh: filtered,
+        rawSpeedKmh: Number.isFinite(raw) ? raw : null, speedKmh: filtered, wasMoving,
         // Acoustic RPM follows this continuous estimate; gears and standstill keep filtered/raw speed.
         predictedSpeedKmh: trusted ? tracker.predict(nowMs) ?? filtered : filtered, accelerationMps2: effectiveAcceleration, responseSource: last?.source === "GPS" ? selected.responseSource : last?.source === "Demo" ? "demo-motion" : "unavailable",
         drive, deceleration: clamp(-effectiveAcceleration / 4, 0, 1),

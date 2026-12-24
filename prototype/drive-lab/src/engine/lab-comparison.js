@@ -20,7 +20,7 @@ export function comparisonSpeed(seconds) {
 // November 6: a combustion candidate is heard against the published sound.
 // Bump COMBUSTION_CALIBRATION whenever the synthesizer or an engine changes.
 export const COMBUSTION_REFERENCE = 'rosso';
-export const COMBUSTION_CALIBRATION = 'combustion.v8';
+export const COMBUSTION_CALIBRATION = 'combustion.v9';
 // December 22: a combustion voice can also be heard against one of its own
 // candidates. A is then the published voice and B the same engine refined, so
 // only the refinement differs. PUBLISHED_PAIR stays the default.

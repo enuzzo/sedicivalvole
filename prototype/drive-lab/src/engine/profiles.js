@@ -3,6 +3,7 @@ import inventory from "./source-inventory.json" with { type: "json" };
 import { VIRTUAL_WHEEL_RADIUS_M } from "./gearbox.js";
 import { COMBUSTION_ENGINES } from "./combustion/engines.js";
 import { combustionCandidate } from "./combustion/candidates.js";
+import foley from "./combustion/foley-assets.json" with { type: "json" };
 
 const sources = new Map(inventory.audio.map(asset => [asset.source.replace(/^public\//, ""), asset]));
 const road = (gears, finalDrive, upshiftKmh, downshiftKmh, loadHoldKmh) => Object.freeze({
@@ -70,7 +71,7 @@ function combustionVoices() {
       // Upshifts cut torque, not the throttle: no overrun, pops or re-engagement bark mid-shift.
       powertrain: { upshiftLoadHold: 0.5 },
       ...(spec.forced?.type === "turbo" ? { boost: { enabled: true, thresholdRpm: 1900, fullRpm: Math.round(spec.redlineRpm * 0.6) } } : {}) },
-    { model: "combustion", engine, mix: COMBUSTION_MIX }, combustionRoadScale(spec)));
+    { model: "combustion", engine, mix: COMBUSTION_MIX, foley: foley.bank, start: foley.starts?.[engine] ?? null }, combustionRoadScale(spec)));
 }
 // November 7: the shared road table put every architecture at the same rpm for a
 // given speed, so a 9,000 rpm flat-plane never sang above ~5,700 rpm on the road

@@ -92,6 +92,7 @@ async function noise(options, tree, ids) {
     const spec = { ...sources.COMBUSTION_ENGINES[id], ...(tree.candidate ? { refine: combustionCandidate(tree.candidate).refine } : {}) }, profile = sources.ENGINE_PROFILES.find(item => item.id === id);
     const render = (definition, rpm, load) => {
       const engine = new sources.CombustionEngine(RATE, definition), left = new Float32Array(128), right = new Float32Array(128);
+      if (sources.bank) engine.setFoley(sources.bank);
       const kept = new Float32Array(Math.round(3 * RATE / 128) * 128);
       for (let block = 0, at = 0; block < Math.round(5 * RATE / 128); block++) {
         engine.process(left, right, 128, [rpm], [load], [sources.boostDemand({ rpm, load }, profile)], 1, 0);

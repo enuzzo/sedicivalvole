@@ -631,3 +631,22 @@ Measured dip by candidate: V8 -4.6 dB with Torque and -2.6 with Rasp; V12 -3.8 a
 Heard in published and candidate alike: overrun pops at 28-30 s on the V8 and Five
 Turbo read as dry digital ticks, and steady cruise is a static drone. The V12, which
 has no pops, drew no such remark.
+
+## Generated grains and starts: v9 — December 24
+
+Full record: [Generated engine grains and starts](ENGINE-FOLEY-2026-12-24.md). Measured with
+`npm run qa:engine-acoustics -- drive|noise --baseline de3e081`. Upshifts stay at 5 in both, with no
+fuel cut, no overrun during an upshift and no dip at cruise.
+
+| Engine | Upshift dip, v8 → v9 | Pops on the route, v8 → v9 | Hiss flat out, dBA, v8 → v9 |
+| --- | --- | --- | --- |
+| V8 Cross-plane | -4.6 → -5.6 | 22 → 24 | -4.5 → -9.2 |
+| V8 Flat-plane | -4.2 → -4.2 | 0 → 0 | -7.1 → -12.2 |
+| Flat-Six | -4.6 → -4.2 | 0 → 0 | -3.8 → -12.1 |
+| V10 | -3.6 → -4.8 | 0 → 0 | -6.8 → -12.9 |
+| V12 | -3.1 → -5 | 0 → 0 | -6.0 → -13.1 |
+| Five Turbo | -6.6 → -5.8 | 19 → 18 | -3.1 → -7.2 |
+| Boxer Rumble | -5.3 → -5.2 | 0 → 0 | -3.4 → -8.1 |
+| Straight Six | -2.8 → -2.3 | 0 → 0 | -5.8 → -15.2 |
+
+Hiss is the share of computed noise in the whole voice; lower is cleaner.

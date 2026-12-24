@@ -40,7 +40,7 @@ test('a candidate pair compares one combustion voice with itself and names both 
   assert.equal(a.id,b.id);assert.equal(a.configuration,b.configuration);assert.equal(a.voice.overrides,undefined);
   assert.equal(a.voice.mix,b.voice.mix);assert.ok(b.voice.overrides.refine);
   const note=makeComparisonNote({profile:'v12',pair,preference:'B',note:'',listened:{A:68,B:68}});
-  assert.deepEqual(note.sourceCalibrations,{A:'combustion.v8:v12',B:`combustion.${pair}.1:v12`});
+  assert.deepEqual(note.sourceCalibrations,{A:'combustion.v9:v12',B:`combustion.${pair}.1:v12`});
   assert.match(note.calibrations.B,/^Candidate · /);
  }
  assert.equal(comparisonProfile('v12','A').id,'rosso');assert.equal(comparisonProfile('v12','B').voice.overrides,undefined);

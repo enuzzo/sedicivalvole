@@ -1,0 +1,82 @@
+{
+  "note": "Built by scripts/engine-foley/build-bank.py from sounds generated on 2026-12-24.",
+  "bank": {
+    "url": "/engine-audio/c2a634398de0ba7e.svf",
+    "sha256": "c2a634398de0ba7e5670aeb01f56ffd24a14c172ee6c627da509800f13768c56",
+    "bytes": 504548
+  },
+  "starts": {
+    "v8-crossplane": {
+      "url": "/engine-audio/536bab8f0be6f212.wav",
+      "sha256": "536bab8f0be6f212a693361a563754b35fbf098c495b9088cac20fbd85f71b3f",
+      "bytes": 448044,
+      "gain": 3.797,
+      "catch": 1.05,
+      "handoff": 2.5,
+      "end": 3.47
+    },
+    "v8-flatplane": {
+      "url": "/engine-audio/69c85d112a46c1ec.wav",
+      "sha256": "69c85d112a46c1ec8f3c60d579bc1cac3edabcf730ca9d91aeeb4303798361d3",
+      "bytes": 576044,
+      "gain": 2.406,
+      "catch": 0.9,
+      "handoff": 3.5,
+      "end": 4.47
+    },
+    "flat-six": {
+      "url": "/engine-audio/63b8f17a26a78a37.wav",
+      "sha256": "63b8f17a26a78a376b4793a8f85a7802c172d33432902174bca103b9b747fa59",
+      "bytes": 450604,
+      "gain": 1.812,
+      "catch": 0.77,
+      "handoff": 2.5,
+      "end": 3.49
+    },
+    "v10": {
+      "url": "/engine-audio/9f5ad30c7a72d4d5.wav",
+      "sha256": "9f5ad30c7a72d4d5fc13f4800509d2531654f33074c27bbc1a26dd7a6ee92fb0",
+      "bytes": 550444,
+      "gain": 2.441,
+      "catch": 0.54,
+      "handoff": 3.3,
+      "end": 4.27
+    },
+    "v12": {
+      "url": "/engine-audio/7927e01d2407d9e2.wav",
+      "sha256": "7927e01d2407d9e25134f32b0d8cb416ce70705ea380fbc39aaf6cd6b32b3fdb",
+      "bytes": 460844,
+      "gain": 2.54,
+      "catch": 0.55,
+      "handoff": 2.6,
+      "end": 3.57
+    },
+    "five-turbo": {
+      "url": "/engine-audio/6d285fce13e17584.wav",
+      "sha256": "6d285fce13e175849333c60703f907d2aeacdc74a31ef0753462f8aa9814dca7",
+      "bytes": 537644,
+      "gain": 2.09,
+      "catch": 0.8,
+      "handoff": 3.0,
+      "end": 4.17
+    },
+    "boxer-rumble": {
+      "url": "/engine-audio/3d501ae4c3e572e3.wav",
+      "sha256": "3d501ae4c3e572e37a2b53d7795d9c27a9afc6e5fefc8b844ab373165e4a3272",
+      "bytes": 553004,
+      "gain": 1.784,
+      "catch": 0.86,
+      "handoff": 3.2,
+      "end": 4.29
+    },
+    "straight-six": {
+      "url": "/engine-audio/b7ce775910b29a77.wav",
+      "sha256": "b7ce775910b29a77175530ec4ca948bcf40eedbbf304246ea932d4c715620279",
+      "bytes": 471084,
+      "gain": 4.227,
+      "catch": 0.6,
+      "handoff": 2.6,
+      "end": 3.65
+    }
+  }
+}
