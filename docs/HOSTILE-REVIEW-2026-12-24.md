@@ -1,8 +1,8 @@
 # Hostile review — December 24
 
 The app attacked like a hostile car, network and passenger, in real Chrome on the owner's Mac: every defect below was
-reproduced first, then fixed with a test that failed before the fix. Nothing here is published and nothing was tried in
-the car. The Mac was under heavy load from other work, so times are upper bounds.
+reproduced first, then fixed with a test that failed before the fix. Published the same day as
+`20261224-1030.7b311ba`; nothing was tried in the car. The Mac was under heavy load from other work, so times are upper bounds.
 
 `qa/attack.mjs` is the tool: `node qa/attack.mjs list` names the attacks, `--built <dist>` runs them on a compiled copy.
 Diagnostic mail, session reports and analytics are refused in every attack; the live site was never touched.
@@ -104,10 +104,11 @@ On the final state, `e5e0c2c`, unless noted.
   limited to 64 sessions for everybody; the small rate-limit files are never cleaned. Fine at today's traffic.
 - **Veduta's sharpness** follows the display it started on. Moving the window to another display keeps the old ratio until Veduta is reopened.
 
-## For the owner
+## Correction: Veduta's credits on a phone
 
-On a phone 390 px wide Veduta's line of map credits is cut after "OpenStree": 41 px are reachable only by scrolling it
-sideways. It has been so since October 23. Two lines, or a smaller type, would show it whole; that is a choice of look.
+The first version of this report said that a 390 px phone cuts Veduta's line of map credits after "OpenStree". That was
+measured in a narrow desktop window. With a phone's own user agent and touch, landscape (844 x 390) shows the whole line,
+and portrait is covered by "Turn your phone sideways". Only a desktop window narrower than about 420 px cuts it. No change is needed.
 
 ## Proposed changes to the agent guide
 

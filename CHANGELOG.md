@@ -1309,3 +1309,5 @@ No dated releases exist yet.
 - 2026-12-24 01:40 `[825b05a]` `[6a05985]`: `npm test` runs its groups side by side and reports all of them; `radar-home-trail.test.mjs` now runs; text fit no longer loads analytics. New `qa/attack.mjs`: a scripted car, network and passenger against the running app.
 
 - 2026-12-24 02:00 `[e5e0c2c]`: Drivey starts in a browser that refuses storage: our host page lends it a temporary one, upstream files unchanged. Not published.
+
+- 2026-12-24 10:38 `[7b311ba]` `build 20261224-1030.7b311ba`: Published the hostile review fixes. 51 files / 6,932,578 bytes uploaded; canonical files match the local build except Drivey's host page, still cached by the provider; two tracks, Air Atlas and Veduta checked live. Rollback tag `pre-hostile-20261224`. Correction to the review: Veduta's credits are whole on a real phone, no change needed.

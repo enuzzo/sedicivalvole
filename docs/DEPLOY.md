@@ -119,6 +119,7 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 | Date | Record | Build |
 | --- | --- | --- |
+| 2026-12-24 10:38 | [Hostile review fixes](#hostile-review-fixes--2026-12-24) | `20261224-1030.7b311ba` |
 | 2026-12-23 23:42 | [Veduta Anime redrawn](#veduta-anime-redrawn--2026-12-23) | `20261223-2337.4dbd5e4` |
 | 2026-12-23 20:27 | [FRACTURE becomes a band](#fracture-becomes-a-band--2026-12-23) | `20261223-2018.3ec1f3d` |
 | 2026-12-23 14:42 | [Immediate response and steadier scores](#immediate-response-and-steadier-scores--2026-12-23) | `20261223-1434.c1b8b93` |
@@ -347,6 +348,29 @@ onward carry their source commit (`YYYYMMDD-HHMM.commit`).
 
 Earlier records, from [Night Instrument interface](archive/DEPLOY-HISTORY-2026-09-24.md#night-instrument-interface--2026-09-24)
 back, are kept verbatim in the archive.
+
+### Hostile review fixes — 2026-12-24
+
+Canonical `20261224-1030.7b311ba`, VERSION `0.0.0`, published from `main` after the owner's go-ahead to merge: the 18
+commits of the [hostile review](HOSTILE-REVIEW-2026-12-24.md).
+
+**Gates.** Built with `SEDICIVALVOLE_NO_LOCAL_ENV=1`. The whole suite passes, 1,306 of 1,306; text fit 14/14; visual
+16/16 with no baseline changed; package identity 843; no secrets in the 18 commits. Ten attacks were repeated on the
+compiled branch build and all hold; six of them break the previously published build.
+
+**Publication.** Read-only preflight passes. Preserve-existing publication uploaded 51 files / 6,932,578 bytes, reused
+832 static files and all 29 recordings, and reported `ROOT_UPLOAD_ONLY`. Postflight reports `remote_writes=NONE`.
+
+**Canonical checks.** Bare and cache-busted roots are HTTP 200, proxy MISS, identical, with the build marker. Main JS/CSS,
+the workers and `session-cache.js` match local SHA-256; `/lab/` and the connection probe answer 200. Live, from a simulated
+position with mail, reports and analytics blocked: two Soundtrack tracks play through the changed relay (206, `audio/mpeg`,
+22 s each without an error), Air Atlas receives aircraft, Veduta draws. The only console error is that block.
+
+**Known gap.** The provider's proxy still serves the previous `third-party/drivey/sedicivalvole.html` at its bare address
+(`x-proxy-cache: HIT`); the uploaded file is right, as a cache-busted request shows. Until that copy expires, Drivey does
+not start in a browser that refuses storage, as before. The next release gives the page a versioned address.
+
+Rollback tag `pre-hostile-20261224` → `05ccc3e`. Nothing was tried in the car.
 
 ### Veduta Anime redrawn — 2026-12-23
 

@@ -1,8 +1,7 @@
 # Visual direction briefs — December 22, 2026
 
-Two proposals for one new Music visual. **Neither is approved, selected or
-implemented.** Codex CLI was not available when they were written, so the images
-do not exist yet. The rule stands: exactly two generated images, then the
+Two proposals for one new Music visual. **On December 24 the owner chose BASALT**
+from the two generated images; ORRERY is set aside. Implementation follows in its own change. The rule stands: exactly two generated images, then the
 owner's choice ([Design decisions](agent-guide/interface.md#design-decisions)).
 
 Both start from a gap in the catalogue. Aperture and Meridian are corridors,
