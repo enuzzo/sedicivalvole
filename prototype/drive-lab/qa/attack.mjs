@@ -269,6 +269,22 @@ const ATTACKS = {
     await context.close();
     return { broken: !appAlive || !worksLater, appAlive, worksLater, errors: [...new Set(errors)] };
   },
+  /** Veduta squeezed, rotated, moved to another display, restyled too fast and thrown across the map. */
+  async 'veduta-abuse'() {
+    const { page, context, errors, cdp } = await open({ gps: { speed: 20, latitude: 46.0037, longitude: 8.9511, heading: 20 } }), failed = [];
+    await launch(page, { visual: 'Veduta' }); await page.waitForTimeout(6000);
+    const size = (width, height, deviceScaleFactor) => cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
+    const check = async name => { const drawn = await page.evaluate(drawnWithin, 700), shape = await page.evaluate(() => { const canvas = document.querySelector('.maplibregl-canvas'), box = canvas?.getBoundingClientRect(); return canvas && { ratio: Math.round(canvas.width / box.width * 100) / 100, fills: Math.abs(box.width - innerWidth) < 2 && Math.abs(box.height - innerHeight) < 2, tall: Math.abs(canvas.width / canvas.height - box.width / box.height) < 0.05 }; });
+      if (drawn < 3 || !shape?.fills || !shape?.tall || await page.locator('.field-failure').count()) failed.push({ name, drawn, shape }); await shot(page, `veduta-${name}`); };
+    for (const [w, h, d] of [[320, 480, 1], [844, 390, 3], [390, 844, 3], [240, 240, 1], [1920, 1200, 2]]) { await size(w, h, d); await page.waitForTimeout(900); await check(`${w}x${h}@${d}`); }
+    for (let i = 0; i < 24; i++) { await size(400 + i * 23 % 400, 380 + i * 41 % 300, 1 + i % 3); await page.waitForTimeout(40); } await size(773, 601, 1.53); await page.waitForTimeout(1200); await check('after-shaking');
+    for (let i = 0; i < 30; i++) { await page.evaluate(() => { const button = [...document.querySelectorAll('button')].find(item => /style/i.test(item.getAttribute('aria-label') ?? '')); button?.click(); return Boolean(button); }); await page.waitForTimeout(i % 5 ? 30 : 700); }
+    await page.waitForTimeout(4000); await check('after-restyling');
+    for (const [latitude, longitude] of [[-33.86, 151.21], [64.15, -21.94], [27.98, 86.92], [0, -30], [46.0037, 8.9511]]) { await car(page, { latitude, longitude }); await page.waitForTimeout(2500); await check(`jump-${latitude}`); }
+    await car(page, { latitude: 46.4, longitude: 8.95 }); await page.waitForTimeout(2500); const status = await until(() => page.evaluate(() => document.querySelector('.veduta-status')?.innerText ?? ''), text => !text, 15000);
+    await context.close();
+    return { broken: failed.length > 0 || errors.length > 0, failed, status: status.value, errors: [...new Set(errors)] };
+  },
   /** Each visual visited four times, always resting on the same one: what every visit leaves behind. */
   async 'visit-leaks'() {
     const wanted = (option('visual', '') || VISUALS.slice(1).join(',')).split(','), rows = {}, visits = 4;
