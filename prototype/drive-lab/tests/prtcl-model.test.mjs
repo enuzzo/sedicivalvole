@@ -7,13 +7,17 @@ import {
   PRTCL_SOURCE_COMMIT,
   PRTCL_TYPES,
   advancePrtclMacroTransition,
+  advancePrtclSpeed,
   createPrtclMacroResponse,
   createPrtclMacroTransitionState,
   nextPrtclTypeId,
   normalizePrtclSettings,
+  prtclBackdrop,
   prtclMacroTargets,
   prtclMotionProfile,
 } from "../src/environments/prtcl/prtcl-model.js";
+import { prtclBackdropColours, prtclExposure } from "../src/environments/prtcl/prtcl-renderer.js";
+import { FLUX_THEMES, getFluxTheme } from "../src/flux-themes.js";
 import { readAppSurface } from "./app-surface.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
@@ -229,4 +233,55 @@ test("the reproducible QA harness can hold every PRTCL type, macro, palette, and
   assert.match(harnessSource, /audioLevel: readNumber\("audio", 0\)/);
   assert.match(harnessSource, /const QA_EFFECT = parameters\.get\("effect"\)/);
   assert.match(harnessSource, /effect: QA_EFFECT/);
+});
+
+test("overlapping points share light instead of clipping to white, and small points trade size for light", () => {
+  assert.match(rendererSource, /blendFunc\(gl\.ONE, gl\.ONE_MINUS_SRC_COLOR\)/);
+  assert.match(rendererSource, /luminance \* u_brightness \* coverage \* coverage/);
+  assert.match(rendererSource, /alpha: false/);
+  assert.match(rendererSource, /depth: false/);
+  assert.doesNotMatch(rendererSource, /discard/);
+});
+
+test("speed reaches the form as one continuous, frame-rate independent growth", () => {
+  assert.deepEqual(advancePrtclSpeed(null, 72, 0.016), { value: 72, velocity: 0 });
+  const settle = (fps) => {
+    let state = advancePrtclSpeed(null, 0, 0);
+    for (let frame = 0; frame < fps * 0.3; frame += 1) state = advancePrtclSpeed(state, 100, 1 / fps);
+    return state.value;
+  };
+  assert.ok(Math.abs(settle(30) - settle(120)) < 1e-9);
+  assert.ok(settle(60) > 95 && settle(60) <= 100, "a step is absorbed within 0.3 s without overshoot");
+  const first = advancePrtclSpeed({ value: 0, velocity: 0 }, 100, 1 / 60);
+  assert.ok(first.value > 0 && first.value < 10);
+});
+
+test("bass swells the crests without touching the road-owned form, and yields to braking and reduced motion", () => {
+  const quiet = prtclMotionProfile({ speedKmh: 70 });
+  const loud = prtclMotionProfile({ speedKmh: 70, bass: 0.8 });
+  assert.equal(quiet.swell, 0);
+  assert.equal(loud.swell, 0.8);
+  assert.equal(loud.formScale, quiet.formScale);
+  assert.equal(loud.pointScale, quiet.pointScale);
+  assert.equal(prtclMotionProfile({ speedKmh: 70, bass: 1, effect: "UNDERWATER" }).swell, 0);
+  assert.equal(prtclMotionProfile({ speedKmh: 70, bass: 1, reducedMotion: true }).swell, 0);
+  assert.match(fieldSource, /bass: live\?\.bass \?\? 0/);
+});
+
+test("the ground follows the bend, gathers light under braking, and stays dark in all ten palettes", () => {
+  const profile = prtclMotionProfile({ speedKmh: 90 });
+  const straight = prtclBackdrop({ typeId: "frequency", profile });
+  const bend = prtclBackdrop({ typeId: "frequency", profile, roadCurve: 0.8 });
+  const braking = prtclBackdrop({ typeId: "frequency", profile: prtclMotionProfile({ speedKmh: 90, effect: "UNDERWATER" }) });
+  assert.ok(bend.heart[0] > straight.heart[0]);
+  assert.ok(braking.gain > straight.gain && braking.reach[0] < straight.reach[0]);
+  assert.equal(FLUX_THEMES.length, 10);
+  for (const { id, palette } of FLUX_THEMES) {
+    const { core, far, edge } = prtclBackdropColours(palette);
+    const brightest = Math.max(...core.map((value, index) => value * 2 + far[index] + edge[index]));
+    assert.ok(brightest > 0.08 && brightest < 0.62, `${id} ground ${brightest}`);
+    const exposure = prtclExposure(palette);
+    assert.ok(exposure >= 1 && exposure <= 1.45, id);
+  }
+  assert.ok(prtclExposure(getFluxTheme("graphite").palette) > prtclExposure(getFluxTheme("neon").palette));
 });

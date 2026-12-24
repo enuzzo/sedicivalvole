@@ -117,6 +117,7 @@ export function prtclMotionProfile({
   speedKmh = 0,
   audioLevel = 0,
   beat = 0,
+  bass = 0,
   effect = null,
   macroSnapshot = null,
   macroAmounts = null,
@@ -141,6 +142,7 @@ export function prtclMotionProfile({
     roadEnergy,
     colourEnergy,
     accent,
+    swell: reducedMotion ? 0 : clamp(bass) * collapse,
     pointScale: naturalPointScale * (0.275 + collapse * 0.725),
     formScale: naturalFormScale * (0.225 + collapse * 0.775),
     depthScale: (0.86 + roadEnergy * 0.36) * (0.38 + collapse * 0.62),
@@ -149,5 +151,35 @@ export function prtclMotionProfile({
     brightness: 1 - underwater * 0.28,
     spreadScale: 0.34 + collapse * 0.66,
     underwater,
+  };
+}
+
+/**
+ * Speed reaches the field in steps, up to twenty a second. A critically damped
+ * spring turns them into one continuous growth of the form, a tenth of a second
+ * behind the road.
+ */
+export function advancePrtclSpeed(state, targetKmh, seconds) {
+  const target = Number.isFinite(targetKmh) ? targetKmh : 0;
+  if (!state) return { value: target, velocity: 0 };
+  const omega = 18;
+  const dt = clamp(seconds, 0, 0.1);
+  const offset = state.value - target;
+  const impulse = (state.velocity + omega * offset) * dt;
+  const decay = Math.exp(-omega * dt);
+  return { value: target + (offset + impulse) * decay, velocity: (state.velocity - omega * impulse) * decay };
+}
+
+/**
+ * Where the light on the ground sits. It follows the form into a bend, answers
+ * each onset, and gathers behind the collapsed form while the car brakes.
+ */
+export function prtclBackdrop({ typeId, profile, roadCurve = 0, aspect = 1.286 }) {
+  const wide = typeId === "axiom";
+  const gathered = 1 - profile.underwater * 0.42;
+  return {
+    heart: [0.5 + roadCurve * (wide ? 0.05 : 0.11), wide ? 0.6 - profile.underwater * 0.05 : 0.5],
+    reach: [(wide ? 1.05 : 0.72 / Math.max(0.5, aspect) * 1.286) * gathered, (wide ? 0.46 : 0.78) * gathered],
+    gain: 1 + profile.accent * 0.45 + profile.underwater * 0.9,
   };
 }
