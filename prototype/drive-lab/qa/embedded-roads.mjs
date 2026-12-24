@@ -158,6 +158,12 @@ try {
       console.log(JSON.stringify({ tag, visual, speed, meanPerFrame: round(mean, 5), spreadPercent: round(deviation / mean * 100, 2), min: round(Math.min(...travel) / mean, 3), max: round(Math.max(...travel) / mean, 3), repeatedFrames: travel.filter((value) => value < mean * 0.05).length, frames: travel.length }));
       await context.close();
     }
+  } else if (mode === 'stop') {
+    // A stop from 40 km/h: the largest sideways or forward step of the car once it is almost still, in road units.
+    const { context, page, errors } = await open({ render }); await run(page, 0, 240, { speed: 40 });
+    const steps = await page.evaluate(() => { const child = document.querySelector('iframe').contentWindow, steps = []; window.qaRoad.set({ speed: 0 }); let last = child.drivey.myCar.pos.clone();
+      for (let i = 0; i < 300; i += 1) { window.qaClock.step(); const next = child.drivey.myCar.pos.clone(); steps.push(next.distanceTo(last)); last = next; } return steps; });
+    console.log(JSON.stringify({ tag, visual, firstStep: round(steps[0], 3), largestAfterFirst: round(Math.max(...steps.slice(1)), 3), atRest: steps.findIndex((value) => value === 0), growth: round(Math.max(...steps.slice(1).map((value, i) => value - steps[i])), 3), errors })); await context.close();
   } else if (mode === 'cost') {
     const { context, page, errors } = await open({ theme: option('themes', 'red'), render, speed: 90, virtual: false });
     await page.waitForTimeout(1500);

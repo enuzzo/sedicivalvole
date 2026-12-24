@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 import {
+  accelerateNearestPoint,
   configureDriveyOpposingTraffic,
   createDriveyAutomaticInput,
   createDriveyLoadDeadline,
@@ -15,13 +16,17 @@ import {
   DRIVEY_ROAD_RESPONSE,
   DRIVEY_UPSTREAM_COMMIT,
   DRIVEY_UPSTREAM_ENTRY,
+  driveyBodySpeed,
   driveyCruiseMultiplierForSpeed,
   driveyOpposingTrafficPlan,
+  driveyPulse,
   driveyRuntimeUrl,
+  feelDriveySpeedChange,
   driveyMotionProfile,
   holdDriveyPlayerAtRest,
   nextDriveyRenderModeId,
   normalizeDriveySettings,
+  settleDriveyPlayer,
   stabilizeDriveyRoadFollower,
   synchronizeDriveyRoadSpeed,
   themeToDriveyPalette,
@@ -483,4 +488,63 @@ test("Drivey's frame starts in a browser that refuses storage", async () => {
   assert.equal(window.localStorage.getItem("theme"), null);
   const own = {}, kept = { localStorage: own }; runInNewContext(script, { window: kept, Map, Object, String });
   assert.equal(kept.localStorage, own, "a working storage is left alone");
+});
+
+test("the shorter search for the nearest road point gives the upstream answer everywhere", async () => {
+  const { closestPointIndex } = await import("../public/third-party/drivey/js/math.js");
+  const road = Array.from({ length: 10000 }, (_, i) => { const a = i / 10000 * Math.PI * 2, r = 900 + 260 * Math.sin(a * 5) + 90 * Math.cos(a * 11); return { x: Math.cos(a) * r, y: Math.sin(a) * r }; });
+  const approximation = { points: road, resolution: 10000, getNearest: () => NaN };
+  assert.equal(accelerateNearestPoint(approximation), true);
+  let seed = 7; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < 600; i += 1) {
+    const near = road[Math.floor(random() * 10000)], to = i % 5 ? { x: near.x + random() * 40 - 20, y: near.y + random() * 40 - 20 } : { x: random() * 3000 - 1500, y: random() * 3000 - 1500 };
+    assert.equal(approximation.getNearest(to), closestPointIndex(road, to) / 10000);
+  }
+  assert.equal(approximation.getNearest(road[4321]), 0.4321);
+  const doubled = { points: [...road.slice(0, 200), ...road.slice(0, 200)], resolution: 400 };
+  accelerateNearestPoint(doubled);
+  assert.equal(doubled.getNearest(road[150]), 150 / 400, "of two equal points the first is kept");
+  assert.equal(accelerateNearestPoint({ points: [], resolution: 0 }), false);
+});
+
+test("the body feels braking and acceleration within what a car can do", () => {
+  assert.equal(driveyBodySpeed(20, 20.05, 1 / 60), 20);
+  assert.ok(Math.abs(driveyBodySpeed(30, 20, 1 / 60) - 20.2) < 1e-9);
+  assert.ok(Math.abs(driveyBodySpeed(0, 20, 1 / 60) - 19.8) < 1e-9);
+  const car = { vel: new Vector2Mock(0, 30) }; car.lastVel = car.vel;
+  assert.equal(feelDriveySpeedChange({ myCar: car, lastDelta: 1 / 60 }, 29.9), true);
+  car.vel.set(0, 29.9);
+  assert.equal(car.lastVel.y, 30, "last frame's velocity no longer follows this frame's");
+  assert.equal(feelDriveySpeedChange({ myCar: { vel: new Vector2Mock() } }, 5), false);
+});
+
+test("the picture breathes with the music and rests in silence", () => {
+  assert.equal(driveyPulse(), 0);
+  assert.ok(driveyPulse({ presence: 1, beat: 1, bass: 1 }) > 0.2);
+  assert.ok(driveyPulse({ presence: 1, beat: 0, bass: 0 }) < 0);
+  assert.ok(Math.abs(driveyPulse({ presence: 0, beat: 1, bass: 1 })) < 1e-12);
+});
+
+test("the frame moves the road once per picture and smooths each picture once", () => {
+  assert.match(shellSource, /screen\.update = \(\) => \{\};/);
+  assert.match(shellSource, /drivey\.lastDelta = seconds;/);
+  assert.match(shellSource, /antialias: true/);
+  assert.match(fieldSource, /originalRender\(now\)/);
+  assert.match(fieldSource, /sobelPass\.enabled = false/);
+  assert.match(fieldSource, /aaPass\.enabled = !wireframe && !bridge\.multisampled/);
+  assert.match(fieldSource, /screen\.renderer\.setPixelRatio\(ratio\);\s+screen\.composer\.setPixelRatio\(ratio\);/);
+});
+
+test("a stopping car glides to the exact place the hold gives it, without a hop", () => {
+  const road = { getPoint: () => new Vector2Mock(10, 20), getNormal: () => new Vector2Mock(0, 1), getTangent: () => new Vector2Mock(1, 0) };
+  const make = (y) => ({ road, approximation: { getNearest: () => 0.4 }, pos: new Vector2Mock(10, y), lastPos: new Vector2Mock(), vel: new Vector2Mock(1, 0), lastVel: new Vector2Mock(), roadDir: 1, laneOffset: 2, angle: 0.05, pitch: -0.01, tilt: 0.002 });
+  const drivey = { myCar: make(18.4), drivingSide: -1 };
+  let rest = null, last = 18.4, largest = 0;
+  for (let frame = 0; frame < 120; frame += 1) { rest = settleDriveyPlayer(drivey, rest, frame * 16.7); largest = Math.max(largest, Math.abs(drivey.myCar.pos.y - last)); last = drivey.myCar.pos.y; }
+  assert.ok(largest < 0.03, `largest step ${largest}`);
+  assert.deepEqual([drivey.myCar.pos.x, drivey.myCar.pos.y, drivey.myCar.angle, drivey.myCar.pitch], [10, 18, 0, 0]);
+  const far = { myCar: make(99), drivingSide: -1 };
+  settleDriveyPlayer(far, null, 0);
+  assert.equal(far.myCar.pos.y, 18);
+  assert.equal(settleDriveyPlayer({ myCar: {} }, null, 0), null);
 });

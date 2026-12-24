@@ -105,7 +105,9 @@ self.addEventListener('message', event => {
         if (!staticPath(path) || !value.assets.some(item => item.path === path)) continue;
         const client = await self.clients.get(event.source.id);
         if (!client || client.visibilityState === 'hidden') break;
-        try { await cachedResource(new Request(origin + path, { credentials: 'same-origin' }), value.key); } catch { break; }
+        // A proxy may still hold the previous copy of a page under its bare address; ask for this release's.
+        const address = origin + path + (/\.html?$/i.test(path) ? `?cache-build=${value.key}` : '');
+        try { await cachedResource(new Request(address, { credentials: 'same-origin' }), value.key); } catch { break; }
       }
       if (event.data.type === "BIND_ASSET_CACHE") await prune();
     } catch { event.ports[0]?.postMessage({ ready: false }); }

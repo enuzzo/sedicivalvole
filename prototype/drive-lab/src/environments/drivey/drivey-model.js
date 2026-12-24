@@ -21,6 +21,16 @@ export function driveyRuntimeUrl(origin, buildStamp) {
   url.searchParams.set("build", identity);
   return url.href;
 }
+
+/**
+ * The one address of our own page for one release. A proxy may keep a page under its bare address long after a new one
+ * is published, so the frame, its preparation and the session cache all ask for it with the release in the address.
+ */
+export function driveyReleaseUrl(runtimeUrl, build, commit) {
+  const url = new URL(runtimeUrl);
+  url.searchParams.set("cache-build", `${build}.${commit}`);
+  return url.href;
+}
 export const DRIVEY_LOAD_TIMEOUT_MS = 15000;
 
 export const DRIVEY_FORWARD_CAMERA = "hood";
@@ -91,6 +101,72 @@ export function synchronizeDriveyRoadSpeed(drivey, targetSpeedMps, settlePreviou
     setCarSpeed(car, trafficSpeed, settlePrevious);
   }
   return player;
+}
+
+/** The hardest acceleration the body shows, in m/s2. Beyond it a GPS correction would throw the bonnet about. */
+const DRIVEY_BODY_ACCELERATION = 12;
+
+/**
+ * Let the car's own suspension feel a change of speed. Upstream keeps last frame's velocity as the same object as this
+ * frame's, so a speed set from outside never pitched the body: braking did not dip the bonnet. Returns the speed the
+ * body should believe it had a moment ago.
+ */
+export function driveyBodySpeed(previousMps, nextMps, seconds) {
+  const step = DRIVEY_BODY_ACCELERATION * Math.max(0, Number(seconds) || 0);
+  return clamp(previousMps, Math.max(0, nextMps - step), nextMps + step);
+}
+
+export function feelDriveySpeedChange(drivey, targetSpeedMps) {
+  const car = drivey?.myCar;
+  if (!car?.vel?.clone) return false;
+  const speed = car.vel.length();
+  if (!(speed > 0)) return false;
+  car.lastVel = car.vel.clone().multiplyScalar(driveyBodySpeed(speed, targetSpeedMps, drivey.lastDelta) / speed);
+  return true;
+}
+
+/**
+ * The upstream steering compares all 10,000 points of the road for every car in every frame. This gives the same
+ * index, the first of equals included, after comparing a few dozen: stretches of road whose circle lies farther away
+ * than the best point so far cannot hold a nearer one.
+ */
+export function accelerateNearestPoint(approximation, stretch = 50) {
+  const points = approximation?.points, resolution = approximation?.resolution;
+  if (!Array.isArray(points) || !(points.length > stretch) || !(resolution > 0)) return false;
+  const circles = [];
+  for (let start = 0; start < points.length; start += stretch) {
+    const end = Math.min(points.length, start + stretch);
+    let x = 0, y = 0, radius = 0;
+    for (let i = start; i < end; i += 1) { x += points[i].x; y += points[i].y; }
+    x /= end - start; y /= end - start;
+    for (let i = start; i < end; i += 1) radius = Math.max(radius, Math.hypot(points[i].x - x, points[i].y - y));
+    circles.push({ start, end, x, y, radius });
+  }
+  approximation.getNearest = (to) => {
+    let best = Infinity, index = 0, first = circles[0], closest = Infinity;
+    for (const circle of circles) {
+      circle.reach = Math.hypot(to.x - circle.x, to.y - circle.y) - circle.radius;
+      if (circle.reach < closest) { closest = circle.reach; first = circle; }
+    }
+    const scan = ({ start, end }) => {
+      for (let i = start; i < end; i += 1) {
+        const dx = points[i].x - to.x, dy = points[i].y - to.y, distance = dx * dx + dy * dy;
+        if (distance < best || (distance === best && i < index)) { best = distance; index = i; }
+      }
+    };
+    scan(first);
+    for (const circle of circles) {
+      if (circle !== first && circle.reach <= Math.sqrt(best) + 1e-6) scan(circle);
+    }
+    return index / resolution;
+  };
+  return true;
+}
+
+/** How far the shining parts of the picture rise with the music, and sink between two beats. Silence is zero. */
+export function driveyPulse({ presence = 0, beat = 0, bass = 0 } = {}) {
+  if (!(presence > 0)) return 0;
+  return clamp(presence * (Math.max(beat, bass * 0.6) * 0.42 - 0.16), -0.16, 0.26);
 }
 
 export function normalizeDriveySettings(value) {
@@ -169,7 +245,7 @@ export function driveyMotionProfile({
     targetSpeedMps,
     cruiseSpeed,
     npcSpeedScale: cruiseSpeed,
-    fov: clamp(90 + normalizedSpeed * 8 - underwater * 6, 78, 112),
+    fov: clamp(88 + normalizedSpeed ** 1.5 * 14 - underwater * 8, 78, 112),
     colourEnergy: reducedMotion ? 0 : musicLevel * 0.68,
     lightGain: clamp(1 - underwater * 0.22, 0.7, 1.34),
     macros: Object.freeze({ underwater }),
@@ -314,6 +390,38 @@ export function holdDriveyPlayerAtRest(drivey) {
   car.pitchV = 0;
   drivey.updateCarExterior?.(car, drivey.myCarExterior);
   return true;
+}
+
+/** How far from the lane centre a stopping car may still glide home; farther is a new place, and it goes at once. */
+const DRIVEY_GLIDE_LIMIT = 2;
+
+/**
+ * The hold above is exact, and used alone it moves the car sideways and lifts its nose in one frame. This brings the
+ * same car to the same place over about half a second. `rest` is null on the first frame of a stop; pass back what
+ * this returned on the next.
+ */
+export function settleDriveyPlayer(drivey, rest, nowMs) {
+  const car = drivey?.myCar;
+  if (!car) return null;
+  const arriving = rest ? null : { x: car.pos?.x, y: car.pos?.y, angle: car.angle, pitch: car.pitch, tilt: car.tilt };
+  if (rest) car.pos?.set?.(rest.x, rest.y);
+  if (!holdDriveyPlayerAtRest(drivey)) return null;
+  if (arriving) {
+    const dx = arriving.x - car.pos.x, dy = arriving.y - car.pos.y, turn = arriving.angle - car.angle;
+    const near = Math.hypot(dx, dy) < DRIVEY_GLIDE_LIMIT;
+    rest = {
+      since: nowMs, x: car.pos.x, y: car.pos.y, dx: near ? dx : 0, dy: near ? dy : 0,
+      turn: near ? Math.atan2(Math.sin(turn), Math.cos(turn)) || 0 : 0, pitch: arriving.pitch || 0, tilt: arriving.tilt || 0,
+    };
+  }
+  const time = Math.max(0, nowMs - rest.since) / 1000 * 9, left = (1 + time) * Math.exp(-time);
+  if (left < 0.001) return rest;
+  car.pos.set(rest.x + rest.dx * left, rest.y + rest.dy * left);
+  car.angle += rest.turn * left;
+  car.pitch = rest.pitch * left;
+  car.tilt = rest.tilt * left;
+  drivey.updateCarExterior?.(car, drivey.myCarExterior);
+  return rest;
 }
 
 function mixRgb(from, to, amount) {
