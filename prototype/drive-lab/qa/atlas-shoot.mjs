@@ -125,6 +125,11 @@ async function open({ light = 'light', map = 'standard', theme = 'red', place = 
     if (response.status() === 200) writeFileSync(file, body);
     return route.fulfill({ status: response.status(), body, headers: { 'access-control-allow-origin': '*', 'content-type': response.headers()['content-type'] ?? '' } }).catch(() => {});
   });
+  // `layers` needs the running map itself; the served module hands it over, the source file is not touched.
+  if (mode === 'layers') await context.route('**/src/environments/atlas/atlas-field.jsx*', async route => {
+    const response = await route.fetch();
+    return route.fulfill({ response, body: (await response.text()).replace('mapRef.current = map;', 'mapRef.current = map; window.qaMap = map;') });
+  });
   await context.route('**/api/**', route => route.fulfill({ status: 503, body: '{}' }));
   if (clock) await page.clock.install();
   await page.addInitScript(fixture, { origin: PLACES[place], light, planeCount: Number(option('planes', 24)),
@@ -201,6 +206,22 @@ try {
       console.log(JSON.stringify(rows.at(-1))); await context.close();
     }
     writeFileSync(path.join(out, `bench-${tag}.json`), `${JSON.stringify(rows, null, 1)}\n`);
+  } else if (mode === 'layers') {
+    // Atlas only: draw calls per style layer and frame while driving.
+    for (const job of jobs) {
+      const { context, page } = await open(job);
+      await page.waitForTimeout(4000); await drive(page, { target: Number(option('speeds', '90')), script: null }); await page.waitForTimeout(6000);
+      const layers = await page.evaluate(async () => {
+        const gl = window.qaMap.getCanvas().getContext('webgl2'), painter = window.qaMap.painter, counts = {}, original = painter.renderLayer, draw = gl.drawElements;
+        let current = 'other', frames = 0;
+        painter.renderLayer = function (...args) { current = args[2].id; try { return original.apply(this, args); } finally { current = 'other'; } };
+        gl.drawElements = function (...args) { counts[current] = (counts[current] ?? 0) + 1; return draw.apply(this, args); };
+        const count = () => { frames += 1; }; window.qaMap.on('render', count);
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        return Object.fromEntries(Object.entries(counts).map(([id, value]) => [id, Math.round(value / frames * 10) / 10]).sort((a, b) => b[1] - a[1]));
+      });
+      console.log(JSON.stringify({ tag, ...job, layers })); await context.close();
+    }
   } else if (mode === 'film') {
     for (const job of jobs) {
       const { context, page, errors } = await open({ ...job, clock: true });

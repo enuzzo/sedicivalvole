@@ -701,7 +701,7 @@ test("Atlas keeps one map hierarchy in every palette, by day and by night", asyn
     assert.ok(step("motorway", "ground") > step("primary", "ground"), `${name}: motorways lead`);
     assert.ok(step("ground", "farmland") <= 0.03, `${name}: fields stay quiet`);
     const hue = channelsToOklch(channels(colors.water))[2] * 180 / Math.PI;
-    assert.ok((hue + 360) % 360 > 190 && (hue + 360) % 360 < 310, `${name}: water reads as water (${hue})`);
+    assert.ok((hue + 360) % 360 > 190 && (hue + 360) % 360 < 275, `${name}: water reads as water (${hue})`);
     assert.equal(scheme === "dark", lightness("ground") < 0.4, `${name}: follows the app`);
   }
   // Without a scheme the report keeps its day map and Fly With its dark palette.

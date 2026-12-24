@@ -66,11 +66,11 @@ const NATURAL = Object.freeze({
   }),
 });
 
-/** A pink or green lake reads as land: keep the theme's side of blue, never leave blue. */
-const WATER_HUE = 4.35, WATER_HUE_REACH = 0.72;
+/** A pink or green lake reads as land: water keeps the theme's side of blue, from teal to plain blue but never lilac. */
+const WATER_HUE = 4.35, WATER_HUE_LOW = 0.72, WATER_HUE_HIGH = 0.28;
 function waterHueFrom(hue) {
   const turn = Math.PI * 2, away = ((hue - WATER_HUE + turn * 1.5) % turn) - Math.PI;
-  return WATER_HUE + clamp(away, -WATER_HUE_REACH, WATER_HUE_REACH);
+  return WATER_HUE + clamp(away, -WATER_HUE_LOW, WATER_HUE_HIGH);
 }
 
 function paletteCartography(palette, dark) {

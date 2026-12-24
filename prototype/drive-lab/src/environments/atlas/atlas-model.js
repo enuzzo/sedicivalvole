@@ -1049,11 +1049,12 @@ export function createAtlasStyle(palette, appearance = "palette", scheme) {
           "fill-extrusion-opacity": 1,
         },
       },
-      // The journey: recorded points, then a two-point head that closes the gap to the moving vehicle.
+      // The journey: recorded points, then a two-point head that closes the gap to the moving vehicle. Layers of one
+      // source stay together: MapLibre masks every tile again whenever the next layer reads another source.
       route("atlas-travel-underlay", "atlasTravel", colors.movingRim, casing, 0.9),
-      route("atlas-travel-head-underlay", "atlasTravelHead", colors.movingRim, casing, 0.9),
       route("atlas-travel-route", "atlasTravel", colors.moving, line, 1),
-      route("atlas-travel-head", "atlasTravelHead", colors.moving, line, 1),
+      // Below zoom 14 the head is shorter than half a vehicle at any speed, so it is not drawn at all.
+      { ...route("atlas-travel-head", "atlasTravelHead", colors.moving, line, 1), minzoom: 14 },
       ...atlasLabelLayers(colors),
     ],
   };
